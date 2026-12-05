@@ -66,8 +66,8 @@ export function CreateBookModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#141815]/60 p-4 backdrop-blur-xs">
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#DFD8C8] studio-surface bg-[#FFFDF8] shadow-2xl">
+    <div className="chessium-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-[#141815]/60 p-3 sm:p-4 backdrop-blur-xs">
+      <div className="chessium-modal-panel max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#DFD8C8] studio-surface bg-[#FFFDF8] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#E6E0D4] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#1C221E] text-[#D4AF61]">

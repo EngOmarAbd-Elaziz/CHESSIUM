@@ -15,6 +15,12 @@ model User {
   name             String?
   locale           String            @default("en")
   activeThemeId    String            @default("warm-ivory")
+  authUserId       String?           @unique @db.Uuid
+  role             String            @default("user")
+  privateAccountId String?           @unique
+  accountIdLastSentAt DateTime?      @db.Timestamptz(6)
+  accountIdRequestPendingUntil DateTime? @db.Timestamptz(6)
+  avatarStoragePath String?
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   books            Book[]
@@ -24,6 +30,7 @@ model User {
   collections      Collection[]
   learningSections LearningSection[]
   assets           Asset[]
+  audioAsset       AudioAsset?
 }
 
 model Book {
@@ -187,4 +194,16 @@ model Asset {
   url       String
   sizeBytes Int
   createdAt DateTime @default(now())
+}
+
+model AudioAsset {
+  id          String   @id @default(uuid()) @db.Uuid
+  ownerId     String   @unique
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  storagePath String   @unique
+  filename    String
+  mimeType    String
+  sizeBytes   Int
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
 }

@@ -21,12 +21,11 @@ import {
   InteractiveCourse,
   Locale,
   StorageCategoryBreakdown,
-  UserProfile,
 } from '@/types/studio';
 
 interface AdminWorkspaceProps {
   locale: Locale;
-  profile: UserProfile;
+  isTrustedOwner: boolean;
   channels: ChessChannelItem[];
   courses: InteractiveCourse[];
   famousBooks: FamousChessBook[];
@@ -44,7 +43,7 @@ interface AdminWorkspaceProps {
 
 export function AdminWorkspace({
   locale,
-  profile,
+  isTrustedOwner,
   channels,
   courses,
   famousBooks,
@@ -80,7 +79,7 @@ export function AdminWorkspace({
   const [courseTitle, setCourseTitle] = useState('');
   const [courseDesc, setCourseDesc] = useState('');
 
-  if (profile.role !== 'owner') {
+  if (!isTrustedOwner) {
     return (
       <main className="mx-auto max-w-3xl px-4 py-12 text-center">
         <Shield className="mx-auto h-10 w-10 text-[#B84A39]" />

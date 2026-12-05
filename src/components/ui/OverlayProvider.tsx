@@ -26,6 +26,7 @@ export function OverlayProvider({ children }: { children: React.ReactNode }) {
   const [stack, setStack] = useState<OverlayEntry[]>([]);
   const savedScrollY = useRef<number>(0);
   const wasLocked = useRef<boolean>(false);
+  const savedOverflow = useRef<string>('');
 
   const registerOverlay = useCallback((id: string, onClose?: () => void) => {
     setStack((prev) => {
@@ -42,12 +43,11 @@ export function OverlayProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (stack.length > 0 && !wasLocked.current) {
       savedScrollY.current = window.scrollY;
+      savedOverflow.current = document.body.style.overflow;
       document.body.style.overflow = 'hidden';
-      document.body.style.touchAction = 'none';
       wasLocked.current = true;
     } else if (stack.length === 0 && wasLocked.current) {
-      document.body.style.overflow = '';
-      document.body.style.touchAction = '';
+      document.body.style.overflow = savedOverflow.current;
       window.scrollTo(0, savedScrollY.current);
       wasLocked.current = false;
     }

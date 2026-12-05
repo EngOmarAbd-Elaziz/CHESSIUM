@@ -75,6 +75,23 @@ body {
   background-color: var(--studio-canvas-desk) !important;
 }
 
+/* Shared viewport behavior for dialogs across the studio. */
+.chessium-modal-overlay {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chessium-modal-panel {
+  max-height: calc(100dvh - 1.5rem);
+  overscroll-behavior: contain;
+}
+
+@media (max-height: 560px) {
+  .chessium-modal-overlay {
+    align-items: flex-start;
+  }
+}
+
 /* Form controls inside themed surfaces */
 input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
 textarea,
@@ -188,6 +205,16 @@ select option {
     height: auto !important;
   }
 
+  /* Print only the portal pages. The editor beneath the export dialog used to
+     print too, producing a dark/blank first page before the intended pages. */
+  body.chessium-print-active > :not(.print-only-container) {
+    display: none !important;
+  }
+
+  body.chessium-print-active > .print-only-container {
+    display: block !important;
+  }
+
   .print-a4-page {
     display: block !important;
     position: relative !important;
@@ -197,6 +224,8 @@ select option {
     break-inside: avoid !important;
     box-shadow: none !important;
     margin: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
 
   .print-a4-page:last-child {

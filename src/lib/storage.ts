@@ -18,7 +18,6 @@ import {
   ResourceCollection,
   ResourceItem,
   SavedChessMatch,
-  SpotifyPlayerState,
   StorageCategoryBreakdown,
   StudioNotification,
   StudioPreferences,
@@ -46,7 +45,6 @@ const CHANNELS_KEY = 'chessium:chess_channels_v1';
 const COURSES_KEY = 'chessium:interactive_courses_v1';
 const FAMOUS_BOOKS_KEY = 'chessium:famous_books_v1';
 const COMPLETED_LESSONS_KEY = 'chessium:completed_lessons_v1';
-const SPOTIFY_KEY = 'chessium:spotify_player_v1';
 const RECOVERY_PREFIX = 'chess_book_studio:recovery_v1:';
 
 function isBrowser(): boolean {
@@ -1215,14 +1213,10 @@ export function saveAiTrainingState(state: AiTrainingState): void {
   window.localStorage.setItem(AI_TRAINING_KEY, JSON.stringify(state));
 }
 
-/* User Profile (Public-Safe Fields + Private AccountID) */
+/* Locally cached public-facing profile fields. Auth identity stays in Supabase. */
 function makeDefaultProfile(): UserProfile {
   return {
     publicUserId: 'usr_omar_001',
-    privateAccountId: 'acc_omar_9f2a7c4e',
-    email: 'omar@chessium.app',
-    emailVerified: true,
-    twoFactorEnabled: false,
     displayName: 'Omar Abdelaziz Ali',
     username: 'omar_abdelaziz',
     bio: 'Software Engineer & Chess Platform Creator building CHESSIUM.',
@@ -1231,7 +1225,6 @@ function makeDefaultProfile(): UserProfile {
     avatarCrop: { x: 0, y: 0, zoom: 1 },
     featuredBookIds: [],
     personalAiElo: 1200,
-    role: 'owner',
     createdAt: '2026-12-05T10:00:00.000Z',
     friends: [],
   };
@@ -1248,17 +1241,19 @@ export function loadUserProfile(): UserProfile {
       window.localStorage.setItem(PROFILE_KEY, JSON.stringify(initial));
       return initial;
     }
-    const parsed = JSON.parse(raw) as UserProfile;
-    return {
+    const parsed = JSON.parse(raw) as UserProfile & Record<string, unknown>;
+    const privateFields = new Set(['privateAccountId', 'email', 'emailVerified', 'twoFactorEnabled', 'twoFactorSecret', 'role']);
+    const safeProfile = Object.fromEntries(Object.entries(parsed).filter(([key]) => !privateFields.has(key))) as Partial<UserProfile>;
+    const cleaned = {
       ...makeDefaultProfile(),
-      ...parsed,
-      privateAccountId:
-        parsed.privateAccountId || `acc_${Math.random().toString(36).slice(2, 10)}`,
-      featuredBookIds: Array.isArray(parsed.featuredBookIds)
-        ? parsed.featuredBookIds.slice(0, 2)
+      ...safeProfile,
+      featuredBookIds: Array.isArray(safeProfile.featuredBookIds)
+        ? safeProfile.featuredBookIds.slice(0, 2)
         : [],
-      friends: Array.isArray(parsed.friends) ? parsed.friends : [],
+      friends: Array.isArray(safeProfile.friends) ? safeProfile.friends : [],
     };
+    window.localStorage.setItem(PROFILE_KEY, JSON.stringify(cleaned));
+    return cleaned;
   } catch {
     return makeDefaultProfile();
   }
@@ -1266,7 +1261,21 @@ export function loadUserProfile(): UserProfile {
 
 export function saveUserProfile(profile: UserProfile): void {
   if (!isBrowser()) return;
-  window.localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  const safe = { ...profile } as UserProfile & Record<string, unknown>;
+  for (const key of ['privateAccountId', 'email', 'emailVerified', 'twoFactorEnabled', 'twoFactorSecret', 'role']) delete safe[key];
+  window.localStorage.setItem(PROFILE_KEY, JSON.stringify(safe));
+}
+
+export function updateLocalAvatarUrl(avatarUrl: string): UserProfile {
+  const current = loadUserProfile();
+  const next = {
+    ...current,
+    avatarUrl,
+    avatarOriginalUrl: avatarUrl,
+    avatarCrop: { x: 0, y: 0, zoom: 1 },
+  };
+  saveUserProfile(next);
+  return next;
 }
 
 /* Personal AI Conversations */
@@ -1559,25 +1568,17 @@ export function saveCompletedLessonIds(ids: string[]): void {
   window.localStorage.setItem(COMPLETED_LESSONS_KEY, JSON.stringify(ids));
 }
 
-/* Spotify Mini Player State */
-export function loadSpotifyState(): SpotifyPlayerState {
-  if (!isBrowser()) return { url: '', isExpanded: false };
-  try {
-    const raw = window.localStorage.getItem(SPOTIFY_KEY);
-    if (!raw) return { url: '', isExpanded: false };
-    const parsed = JSON.parse(raw) as Partial<SpotifyPlayerState>;
-    return {
-      url: typeof parsed.url === 'string' ? parsed.url : '',
-      isExpanded: Boolean(parsed.isExpanded),
-    };
-  } catch {
-    return { url: '', isExpanded: false };
-  }
-}
-
-export function saveSpotifyState(state: SpotifyPlayerState): void {
+/** Remove per-user local cache on sign-out while retaining display preferences. */
+export function clearPrivateUserCache(): void {
   if (!isBrowser()) return;
-  window.localStorage.setItem(SPOTIFY_KEY, JSON.stringify(state));
+  const privatePrefixes = ['chess_book_studio:', 'chessium:'];
+  const keys = Array.from({ length: window.localStorage.length }, (_, i) => window.localStorage.key(i))
+    .filter((key): key is string => Boolean(key));
+  for (const key of keys) {
+    if (key !== PREFS_KEY && privatePrefixes.some((prefix) => key.startsWith(prefix))) {
+      window.localStorage.removeItem(key);
+    }
+  }
 }
 
 /* Studio Full Backup & Recovery (Phase 4) */

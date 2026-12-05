@@ -1,12 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Copy,
   Eye,
   Lock,
@@ -18,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { ChessboardView } from '@/components/chess/ChessboardView';
+import { ChessPieceSvg } from '@/components/chess/ChessPieceSvg';
 import { useOverlayLock } from '@/components/ui/OverlayProvider';
 import { EloRecord } from '@/lib/chessAi';
 import { A4_DIMENSIONS, Book, Locale, UserProfile } from '@/types/studio';
@@ -47,13 +46,24 @@ export function PublicProfilePage({
   const [visitorPreview, setVisitorPreview] = useState(false);
   const [showAllBooks, setShowAllBooks] = useState(false);
   const [openedBook, setOpenedBook] = useState<Book | null>(null);
-  const [readerPageIdx, setReaderPageIdx] = useState(0);
+  const readerViewportRef = useRef<HTMLDivElement>(null);
+  const [readerWidth, setReaderWidth] = useState(600);
 
   useOverlayLock(
     'public-book-reader',
     Boolean(openedBook),
     () => setOpenedBook(null)
   );
+
+  useEffect(() => {
+    if (!openedBook || !readerViewportRef.current) return;
+    const viewport = readerViewportRef.current;
+    const measure = () => setReaderWidth(Math.max(220, viewport.clientWidth - 24));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [openedBook]);
 
   if (!viewedProfile) {
     return (
@@ -366,7 +376,6 @@ export function PublicProfilePage({
                     type="button"
                     onClick={() => {
                       setOpenedBook(book);
-                      setReaderPageIdx(0);
                     }}
                     className="rounded-lg bg-[#1C221E] px-3 py-1.5 text-[11px] font-semibold text-[#FAF7F0] hover:opacity-90"
                   >
@@ -381,8 +390,8 @@ export function PublicProfilePage({
 
       {/* Read-Only Book Reader Modal (Fixed Header & Close Button) */}
       {openedBook && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs">
-          <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border studio-border studio-surface shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-2 sm:p-4 backdrop-blur-xs">
+          <div role="dialog" aria-modal="true" aria-label={openedBook.title} className="flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border studio-border studio-surface shadow-2xl">
             {/* Fixed Non-Scrolling Header */}
             <div className="flex shrink-0 items-center justify-between gap-3 border-b studio-border px-5 py-3.5">
               <div className="min-w-0">
@@ -406,31 +415,25 @@ export function PublicProfilePage({
               </button>
             </div>
 
-            {/* Scrollable Rendered Page */}
-            <div className="flex-1 overflow-y-auto bg-[#1B1F1D]/10 p-5 flex justify-center">
-              {(() => {
-                const page = openedBook.pages[readerPageIdx];
-                if (!page) return null;
-                const dims = A4_DIMENSIONS[page.orientation];
-                const scale = 0.62;
-                return (
-                  <div
-                    style={{
-                      width: dims.width * scale,
-                      height: dims.height * scale,
-                    }}
-                    className="relative shrink-0 overflow-hidden rounded-lg border studio-border shadow-xl"
-                  >
-                    <div
-                      style={{
-                        width: dims.width,
-                        height: dims.height,
-                        backgroundColor: page.backgroundColor,
-                        transform: `scale(${scale})`,
-                        transformOrigin: 'top left',
-                      }}
-                      className="relative"
-                    >
+            {/* Continuous vertical reader. The editor keeps its own page navigation. */}
+            <div ref={readerViewportRef} className="min-h-0 flex-1 overflow-y-auto bg-[#1B1F1D]/10 p-3 sm:p-5">
+              <div className="mx-auto flex w-full flex-col items-center gap-5">
+                {openedBook.pages.map((page, pageIndex) => {
+                  const dims = A4_DIMENSIONS[page.orientation];
+                  const scale = Math.min(1, readerWidth / dims.width);
+                  return (
+                    <article key={page.id} className="shrink-0">
+                      <div className="relative overflow-hidden rounded-lg border studio-border shadow-xl" style={{ width: dims.width * scale, height: dims.height * scale }}>
+                       <div
+                        style={{
+                          width: dims.width,
+                          height: dims.height,
+                          backgroundColor: page.backgroundColor,
+                          transform: `scale(${scale})`,
+                          transformOrigin: 'top left',
+                        }}
+                        className="relative"
+                       >
                       {page.elements.map((el) => (
                         <div
                           key={el.id}
@@ -497,8 +500,14 @@ export function PublicProfilePage({
                             <img
                               src={el.src}
                               alt={el.alt}
-                              className="w-full h-full object-contain"
-                              style={{ borderRadius: el.borderRadius }}
+                              className="w-full h-full"
+                              style={{
+                                objectFit: el.objectFit,
+                                objectPosition: `${el.crop.x}% ${el.crop.y}%`,
+                                transform: `scale(${el.crop.scale})`,
+                                borderRadius: el.borderRadius,
+                                border: el.borderWidth ? `${el.borderWidth}px solid ${el.borderColor ?? '#D8D0C0'}` : undefined,
+                              }}
                             />
                           )}
                           {el.type === 'shape' && (
@@ -512,41 +521,33 @@ export function PublicProfilePage({
                               }}
                             />
                           )}
+                          {el.type === 'table' && (
+                            <table className="h-full w-full table-fixed border-collapse" style={{ fontSize: el.fontSize }}>
+                              <tbody>
+                                {el.cells.map((row, rowIndex) => {
+                                  const header = el.hasHeaderRow && rowIndex === 0;
+                                  const background = header ? el.headerBg : rowIndex % 2 ? el.altRowBg : el.cellBg;
+                                  return <tr key={rowIndex} style={{ backgroundColor: background, color: header ? el.headerColor : el.textColor }}>
+                                    {row.map((cell, cellIndex) => <td key={cellIndex} className="overflow-hidden border px-2 py-1 align-middle" style={{ borderColor: el.borderColor, fontWeight: header ? 700 : 400 }}>{cell}</td>)}
+                                  </tr>;
+                                })}
+                              </tbody>
+                            </table>
+                          )}
+                          {el.type === 'piece' && (
+                            <div className="flex h-full w-full items-center justify-center">
+                              <ChessPieceSvg piece={el.piece} pieceSet={el.pieceSet} className="h-full w-full" />
+                            </div>
+                          )}
                         </div>
                       ))}
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-
-            {/* Fixed Page Navigation Footer */}
-            <div className="flex shrink-0 items-center justify-between border-t studio-border px-5 py-3 text-xs">
-              <button
-                type="button"
-                disabled={readerPageIdx <= 0}
-                onClick={() => setReaderPageIdx((i) => Math.max(0, i - 1))}
-                className="inline-flex items-center gap-1 rounded-lg border studio-border px-3 py-1.5 disabled:opacity-40"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-                <span>{isAr ? 'الصفحة السابقة' : 'Previous'}</span>
-              </button>
-              <span className="font-mono">
-                {readerPageIdx + 1} / {openedBook.pages.length}
-              </span>
-              <button
-                type="button"
-                disabled={readerPageIdx >= openedBook.pages.length - 1}
-                onClick={() =>
-                  setReaderPageIdx((i) =>
-                    Math.min(openedBook.pages.length - 1, i + 1)
-                  )
-                }
-                className="inline-flex items-center gap-1 rounded-lg border studio-border px-3 py-1.5 disabled:opacity-40"
-              >
-                <span>{isAr ? 'الصفحة التالية' : 'Next'}</span>
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
+                       </div>
+                      </div>
+                      <p className="mt-1 text-center text-[10px] text-[#5A635D]">{isAr ? `صفحة ${pageIndex + 1} من ${openedBook.pages.length}` : `Page ${pageIndex + 1} of ${openedBook.pages.length}`}</p>
+                    </article>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>

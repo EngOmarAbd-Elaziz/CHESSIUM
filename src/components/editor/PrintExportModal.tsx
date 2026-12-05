@@ -99,11 +99,13 @@ export function PrintExportModal({
     const originalTitle = document.title;
     const handleAfterPrint = () => {
       document.title = originalTitle;
+      document.body.classList.remove('chessium-print-active');
       onClose();
     };
     window.addEventListener('afterprint', handleAfterPrint);
     return () => {
       window.removeEventListener('afterprint', handleAfterPrint);
+      document.body.classList.remove('chessium-print-active');
       document.title = originalTitle;
     };
   }, [onClose]);
@@ -111,7 +113,8 @@ export function PrintExportModal({
   const handlePrint = () => {
     const safeName = sanitizeFilename(filename || book.title);
     document.title = safeName;
-    window.print();
+    document.body.classList.add('chessium-print-active');
+    requestAnimationFrame(() => window.print());
   };
 
   const triggerDownload = (content: string, mime: string, ext: string) => {
@@ -356,8 +359,8 @@ export function PrintExportModal({
 
   return (
     <>
-      <div className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-        <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border studio-border studio-surface shadow-2xl">
+      <div className="no-print chessium-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs">
+        <div className="chessium-modal-panel flex max-h-[calc(100dvh-1.5rem)] w-full max-w-xl flex-col overflow-hidden rounded-2xl border studio-border studio-surface shadow-2xl">
           {/* Pinned Header */}
           <div className="flex shrink-0 items-center justify-between border-b studio-border studio-surface px-6 py-4">
             <div className="flex items-center gap-2.5">

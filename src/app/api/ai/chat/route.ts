@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerModelRegistry } from '@/lib/aiGateway';
+import { getAuthenticatedSupabase } from '@/lib/supabase/require-user';
 
 export async function GET() {
   const models = getServerModelRegistry();
@@ -18,6 +19,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const auth = await getAuthenticatedSupabase();
+  if (!auth) return NextResponse.json({ error: 'Sign in required.', code: 'UNAUTHENTICATED' }, { status: 401 });
   try {
     const body = (await req.json()) as {
       modelId?: string;

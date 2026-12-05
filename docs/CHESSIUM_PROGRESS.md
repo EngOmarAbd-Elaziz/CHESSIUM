@@ -19,16 +19,18 @@
 | **Phase 6: Mailbox, Storage & Admin** | **Completed (Local)** | `src/components/studio/MailboxWorkspace.tsx`, `src/components/studio/AdminWorkspace.tsx` (Notification center, moderation queue with mandatory rejection reason, quota config, audit log) |
 | **Phase 7: Community & Public Profiles** | **Completed (Local)** | `src/components/studio/CommunityWorkspace.tsx`, `src/components/studio/PublicProfilePage.tsx`, `src/components/studio/ProfileWorkspace.tsx` (Copyable `publicUserId`, Add Friend + Preview as Visitor toggle, Elo/Friends/Matches/Published stats, openable published resources with inline Reader modal, fake profiles removed) |
 | **Phase 8: Preserved 7 Bots & A4 Editor** | **Preserved Intact** | `src/lib/chessAi.ts` untouched (Mariam 400 – Layla 2400); A4 Book Editor, Chess Lab, SVG pieces, RTL/LTR, Custom Themes, and `OverlayProvider` preserved |
-| **Database & Auth (PostgreSQL + Argon2id + OAuth + 2FA)** | **Blocked (Infra/Creds)** | `prisma/schema.prisma` blueprint ready; requires local/hosted PostgreSQL (`DATABASE_URL`), `AUTH_SECRET`, `GOOGLE_CLIENT_ID/SECRET`, and SMTP credentials |
+| **Database & Auth (Supabase Auth + OAuth + TOTP)** | **Implemented in repository** | `src/lib/supabase/*`, `src/components/auth/*`, `/login`, `/auth/callback`, `/update-password`, account security dialogs, trusted `User.role` and RLS SQL migrations. Google provider and Auth SMTP are configured in Supabase Dashboard per owner-provided status; live flows still need browser verification. |
+| **Supabase Storage** | **Implemented in repository** | Private audio route uses signed URLs and safe replacement. Avatar route validates and uploads cropped images, updates `User.avatarStoragePath`, then removes the previous owned file. Avatar use requires migration 0004. |
+| **Auth Email Templates** | **Prepared for Dashboard** | Six bilingual templates in `supabase/templates/`; not applied to the hosted project by this repository. |
 | **Python PyTorch Training Service** | **Blueprint / Dashboard Ready** | Requires Python FastAPI + PyTorch + Stockfish service setup for live GPU training on RTX 3050 (6 GB VRAM) |
 
 ## 3. Verification Results
-- `npm test` (`tests/chessium.test.ts`): `6 / 6` tests passed (7 preserved bots, legal move & Elo math, game review accuracy, AI Gateway free-tier & no-secrets check, FEN round-trip & SVG diagram, all 14 A4 templates).
-- `npm run lint`: Passed (`0` errors, `0` warnings).
-- `npm run build`: Passed (`/` static, `/api/ai/chat` dynamic route compiled cleanly).
+- Checks for the external-service implementation are reported in the final project handoff; they verify local compilation and existing unit tests, not live Supabase or Google settings.
 
 ## 4. Required Credentials & Manual Steps (Owner Action)
-1. **PostgreSQL**: Install/start PostgreSQL and set `DATABASE_URL` in `.env.local` (see `.env.example`), then run Prisma migrations.
-2. **Auth & Email**: Provide `AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `SMTP_*` values in `.env.local`.
-3. **Free-Tier LLM API Keys**: Add `GEMINI_API_KEY` and/or `GROQ_API_KEY` (or `CLOUDFLARE_AI_TOKEN` / `OPENROUTER_API_KEY`) in `.env.local` to enable live Personal AI chat responses.
-4. **Open Architectural Approvals**: Confirm separate Bot Elo vs. Personal AI Elo, optional clock increments, and default storage quota (`250 MB`).
+1. Apply `supabase/migrations/0004_profile_avatars.sql` after the existing SQL migrations; do not run Prisma migrations against the manual SQL history.
+2. Apply the six HTML templates and confirm callback URLs and SMTP sender details in Supabase Dashboard.
+3. Replace any rotated Supabase publishable key still present in local `.env.local` without pasting keys into chat.
+4. Configure `RESEND_API_KEY` and `EMAIL_FROM` only if AccountID email delivery should be enabled.
+5. Manually test signup, Google OAuth, password recovery, MFA, email changes, avatar replacement, private audio access, and cross-user denial using test accounts.
+6. Studio books, lessons, community, and profile content remain primarily in browser `localStorage`; full cloud synchronization is separate remaining work.

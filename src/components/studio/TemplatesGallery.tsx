@@ -282,8 +282,8 @@ export function TemplatesGallery({
 
       {/* Template Preview & Customize Modal */}
       {previewMeta && previewPage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1626]/70 p-4 backdrop-blur-xs">
-          <div className="relative flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border studio-border studio-surface shadow-2xl">
+        <div className="chessium-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-[#0B1626]/70 p-3 sm:p-4 backdrop-blur-xs">
+          <div className="chessium-modal-panel relative flex max-h-[calc(100dvh-1.5rem)] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border studio-border studio-surface shadow-2xl">
             {/* Pinned Header */}
             <div className="flex shrink-0 items-center justify-between border-b studio-border studio-surface px-6 py-4">
               <div className="flex items-center gap-2.5">

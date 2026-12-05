@@ -8,6 +8,8 @@ import {
   Globe,
   GraduationCap,
   Library,
+  LogIn,
+  LogOut,
   Palette,
   Shield,
   Sparkles,
@@ -15,9 +17,9 @@ import {
   User,
   Users,
 } from 'lucide-react';
-import { SpotifyMiniPlayer } from '@/components/studio/SpotifyMiniPlayer';
+import { PersonalAudioPlayer } from '@/components/studio/PersonalAudioPlayer';
 import { UI_STRINGS } from '@/lib/i18n';
-import { Locale, SpotifyPlayerState, ThemeMode } from '@/types/studio';
+import { Locale, ThemeMode } from '@/types/studio';
 
 export type StudioSection =
   | 'home'
@@ -40,8 +42,8 @@ interface StudioHeaderProps {
   activeSection: StudioSection;
   unreadNotifications?: number;
   isAdminOwner?: boolean;
-  spotifyState: SpotifyPlayerState;
-  onChangeSpotifyState: (next: SpotifyPlayerState) => void;
+  isAuthenticated?: boolean;
+  onLogout?: () => void;
   onSelectSection: (section: StudioSection) => void;
   onToggleLocale: () => void;
   onOpenThemeEditor: () => void;
@@ -54,8 +56,8 @@ export function StudioHeader({
   activeSection,
   unreadNotifications = 0,
   isAdminOwner = false,
-  spotifyState,
-  onChangeSpotifyState,
+  isAuthenticated = false,
+  onLogout,
   onSelectSection,
   onToggleLocale,
   onOpenThemeEditor,
@@ -92,11 +94,7 @@ export function StudioHeader({
         </button>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
-          <SpotifyMiniPlayer
-            locale={locale}
-            state={spotifyState}
-            onChangeState={onChangeSpotifyState}
-          />
+          <PersonalAudioPlayer locale={locale} />
 
           <button
             type="button"
@@ -113,6 +111,22 @@ export function StudioHeader({
               {isAr ? 'المجتمع' : 'Community'}
             </span>
           </button>
+
+          {isAuthenticated ? (
+            <button
+              type="button"
+              onClick={onLogout}
+              title={isAr ? 'تسجيل الخروج' : 'Log out'}
+              aria-label={isAr ? 'تسجيل الخروج' : 'Log out'}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-border studio-surface text-[#B84A39] hover:border-[#B84A39]"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          ) : (
+            <a href="/login" title={isAr ? 'تسجيل الدخول' : 'Sign in'} aria-label={isAr ? 'تسجيل الدخول' : 'Sign in'} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border studio-border studio-surface text-[#355E4B] hover:border-[#C59B43]">
+              <LogIn className="h-4 w-4" />
+            </a>
+          )}
 
           <button
             type="button"

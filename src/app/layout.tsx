@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { OverlayProvider } from '@/components/ui/OverlayProvider';
+import { AuthProvider } from '@/components/auth/AuthProvider';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -17,7 +18,9 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
     <html lang="en" className="h-full antialiased">
       <body className="min-h-full flex flex-col bg-[#F4F1EA] text-[#1C221E]">
-        <OverlayProvider>{children}</OverlayProvider>
+        <AuthProvider>
+          <OverlayProvider>{children}</OverlayProvider>
+        </AuthProvider>
       </body>
     </html>
   );

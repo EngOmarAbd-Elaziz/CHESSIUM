@@ -8,19 +8,14 @@ import {
   Copy,
   Crown,
   Edit3,
-  Eye,
-  EyeOff,
   GraduationCap,
   HardDrive,
-  KeyRound,
-  Mail,
-  Palette,
-  QrCode,
-  ShieldCheck,
   Trophy,
   Users,
 } from 'lucide-react';
 import { ProfileImageEditorModal } from '@/components/studio/ProfileImageEditorModal';
+import { SecuritySettings } from '@/components/studio/SecuritySettings';
+import { AuthProfile } from '@/components/auth/AuthProvider';
 import { EloRecord } from '@/lib/chessAi';
 import {
   Book,
@@ -40,6 +35,10 @@ interface ProfileWorkspaceProps {
   learningSections: LearningSection[];
   storageBreakdown: StorageCategoryBreakdown;
   storageQuotaMb: number;
+  authEmail: string;
+  authEmailVerified: boolean;
+  authProfile: AuthProfile | null;
+  onRefreshAuthProfile: () => Promise<void>;
   onSaveProfile: (next: UserProfile) => void;
   onOpenThemeEditor: () => void;
 }
@@ -53,6 +52,10 @@ export function ProfileWorkspace({
   totalLessonsCount,
   storageBreakdown,
   storageQuotaMb,
+  authEmail,
+  authEmailVerified,
+  authProfile,
+  onRefreshAuthProfile,
   onSaveProfile,
   onOpenThemeEditor,
 }: ProfileWorkspaceProps) {
@@ -64,24 +67,6 @@ export function ProfileWorkspace({
   const [bio, setBio] = useState(profile.bio);
   const [savedToast, setSavedToast] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
-
-  // Security & Login states
-  const [showAccountId, setShowAccountId] = useState(false);
-  const [accountIdResentToast, setAccountIdResentToast] = useState(false);
-  const [emailChangeStep, setEmailChangeStep] = useState<'idle' | 'verify'>('idle');
-  const [currentEmailInput, setCurrentEmailInput] = useState('');
-  const [accountIdInput, setAccountIdInput] = useState('');
-  const [newEmailInput, setNewEmailInput] = useState('');
-  const [otpInput, setOtpInput] = useState('');
-  const [generatedOtp, setGeneratedOtp] = useState('');
-  const [securityMessage, setSecurityMessage] = useState('');
-
-  // TOTP 2FA setup
-  const [showTotpSetup, setShowTotpSetup] = useState(false);
-  const [totpCodeInput, setTotpCodeInput] = useState('');
-  const [pendingTotpSecret] = useState(
-    () => profile.twoFactorSecret || 'JBSWY3DPEHPK3PXP'
-  );
 
   const totalGames = eloRecord.wins + eloRecord.losses + eloRecord.draws;
   const usedMb = (storageBreakdown.totalUsedBytes / (1024 * 1024)).toFixed(2);
@@ -119,80 +104,6 @@ export function ProfileWorkspace({
     });
   };
 
-  const handleRequestEmailOtp = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (
-      currentEmailInput.trim().toLowerCase() !== (profile.email ?? '').toLowerCase()
-    ) {
-      setSecurityMessage(
-        isAr ? 'البريد الإلكتروني الحالي غير مطابق.' : 'Current email does not match.'
-      );
-      return;
-    }
-    if (accountIdInput.trim() !== (profile.privateAccountId ?? '')) {
-      setSecurityMessage(
-        isAr ? 'معرّف الحساب (AccountID) غير صحيح.' : 'Invalid private AccountID.'
-      );
-      return;
-    }
-    if (!newEmailInput.includes('@')) {
-      setSecurityMessage(
-        isAr ? 'أدخل بريداً إلكترونياً جديداً صالحاً.' : 'Enter a valid new email.'
-      );
-      return;
-    }
-    const otp = String(Math.floor(100000 + Math.random() * 900000));
-    setGeneratedOtp(otp);
-    setEmailChangeStep('verify');
-    setSecurityMessage(
-      isAr
-        ? `تم إرسال رمز التحقق (تجريبي محلي: ${otp}) عند ربط مزود البريد التفاعلي (Resend/Brevo).`
-        : `OTP dispatched (local preview code: ${otp}; live delivery uses Resend/Brevo).`
-    );
-  };
-
-  const handleConfirmEmailChange = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (otpInput.trim() !== generatedOtp || !generatedOtp) {
-      setSecurityMessage(isAr ? 'رمز OTP غير صحيح.' : 'Invalid OTP code.');
-      return;
-    }
-    onSaveProfile({
-      ...profile,
-      email: newEmailInput.trim(),
-      emailVerified: true,
-    });
-    setEmailChangeStep('idle');
-    setCurrentEmailInput('');
-    setAccountIdInput('');
-    setNewEmailInput('');
-    setOtpInput('');
-    setGeneratedOtp('');
-    setSecurityMessage(
-      isAr ? 'تم تحديث البريد الإلكتروني بنجاح.' : 'Email updated and verified.'
-    );
-  };
-
-  const handleConfirmTotp = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!/^\d{6}$/.test(totpCodeInput.trim())) {
-      setSecurityMessage(
-        isAr ? 'أدخل رمزاً مكوناً من 6 أرقام من تطبيق المصادقة.' : 'Enter a 6-digit authenticator code.'
-      );
-      return;
-    }
-    onSaveProfile({
-      ...profile,
-      twoFactorEnabled: true,
-      twoFactorSecret: pendingTotpSecret,
-    });
-    setShowTotpSetup(false);
-    setTotpCodeInput('');
-    setSecurityMessage(
-      isAr ? 'تم تفعيل المصادقة الثنائية TOTP بنجاح.' : 'TOTP Two-Factor Authentication enabled.'
-    );
-  };
-
   return (
     <main className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-8 space-y-6">
       {/* 1. Profile Overview */}
@@ -219,7 +130,7 @@ export function ProfileWorkspace({
                   {profile.displayName}
                 </h1>
                 <span className="rounded-full bg-[#C59B43]/15 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#C59B43]">
-                  {profile.role}
+                  {authProfile?.role === 'owner' ? (isAr ? 'المالك' : 'Owner') : (isAr ? 'عضو' : 'Member')}
                 </span>
               </div>
               <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs studio-text-muted">
@@ -416,8 +327,8 @@ export function ProfileWorkspace({
           </a>
           <div className="text-[11px] studio-text-muted">
             {isAr
-              ? 'البيانات الخاصة (البريد، AccountID، الجلسات) محجوبة عن الملف العام.'
-              : 'Private fields (email, AccountID, sessions) are isolated from public view.'}
+              ? 'بيانات الحساب الخاصة والجلسات لا تظهر في الملف العام.'
+              : 'Private account and session details are not shown on the public profile.'}
           </div>
         </div>
       </div>
@@ -538,177 +449,14 @@ export function ProfileWorkspace({
           )}
         </div>
 
-        {/* Security & Login */}
-        <div className="rounded-2xl border studio-border studio-surface p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-serif text-base font-semibold">
-              <ShieldCheck className="h-4 w-4 text-[#355E4B]" />
-              <span>{isAr ? 'الأمان وتسجيل الدخول' : 'Security & Login'}</span>
-            </div>
-            <button
-              type="button"
-              onClick={onOpenThemeEditor}
-              className="inline-flex items-center gap-1.5 rounded-lg border studio-border px-2.5 py-1 text-[11px] font-medium hover:border-[#C59B43]"
-            >
-              <Palette className="h-3 w-3 text-[#C59B43]" />
-              <span>{isAr ? 'المظهر' : 'Themes'}</span>
-            </button>
-          </div>
-
-          {/* Private AccountID */}
-          <div className="rounded-xl border studio-border p-3 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold flex items-center gap-1.5">
-                <KeyRound className="h-3.5 w-3.5 text-[#C59B43]" />
-                <span>{isAr ? 'معرّف الحساب الخاص (AccountID)' : 'Private AccountID'}</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setShowAccountId((v) => !v)}
-                className="inline-flex items-center gap-1 text-[11px] studio-text-muted hover:text-[#C59B43]"
-              >
-                {showAccountId ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
-                <span>{showAccountId ? (isAr ? 'إخفاء' : 'Hide') : (isAr ? 'إظهار' : 'Reveal')}</span>
-              </button>
-            </div>
-            <div className="font-mono text-[11px] studio-text-muted">
-              {showAccountId ? profile.privateAccountId : 'acc_••••••••••••'}
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setAccountIdResentToast(true);
-                setTimeout(() => setAccountIdResentToast(false), 3000);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border studio-border px-2.5 py-1 text-[11px] hover:border-[#C59B43]"
-            >
-              <Mail className="h-3 w-3 text-[#355E4B]" />
-              <span>
-                {accountIdResentToast
-                  ? isAr
-                    ? 'تم جدولة إرسال AccountID إلى بريدك الموثق'
-                    : 'AccountID delivery queued for your verified email'
-                  : isAr
-                    ? 'إعادة إرسال AccountID إلى البريد الموثق'
-                    : 'Request AccountID to Verified Email'}
-              </span>
-            </button>
-          </div>
-
-          {/* Verified Email & Change Email */}
-          <div className="rounded-xl border studio-border p-3 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold">
-                {profile.email ?? 'omar@chessium.app'}
-              </span>
-              <span className="rounded-full bg-[#355E4B]/15 px-2 py-0.5 text-[10px] font-semibold text-[#355E4B]">
-                {profile.emailVerified ? (isAr ? 'موثق' : 'Verified') : (isAr ? 'غير موثق' : 'Unverified')}
-              </span>
-            </div>
-            {emailChangeStep === 'idle' ? (
-              <form onSubmit={handleRequestEmailOtp} className="grid gap-1.5 sm:grid-cols-3">
-                <input
-                  type="email"
-                  value={currentEmailInput}
-                  onChange={(e) => setCurrentEmailInput(e.target.value)}
-                  placeholder={isAr ? 'البريد الحالي' : 'Current email'}
-                  className="rounded-lg border px-2 py-1 text-[11px]"
-                />
-                <input
-                  type="text"
-                  value={accountIdInput}
-                  onChange={(e) => setAccountIdInput(e.target.value)}
-                  placeholder="AccountID"
-                  className="rounded-lg border px-2 py-1 text-[11px]"
-                />
-                <input
-                  type="email"
-                  value={newEmailInput}
-                  onChange={(e) => setNewEmailInput(e.target.value)}
-                  placeholder={isAr ? 'البريد الجديد' : 'New email'}
-                  className="rounded-lg border px-2 py-1 text-[11px]"
-                />
-                <button
-                  type="submit"
-                  className="sm:col-span-3 rounded-lg bg-[#1C221E] px-3 py-1.5 text-[11px] font-semibold text-[#FAF7F0]"
-                >
-                  {isAr ? 'إرسال رمز OTP لتغيير البريد' : 'Send OTP to Change Email'}
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={handleConfirmEmailChange} className="flex gap-2">
-                <input
-                  type="text"
-                  value={otpInput}
-                  onChange={(e) => setOtpInput(e.target.value)}
-                  placeholder={isAr ? 'رمز OTP المكون من 6 أرقام' : '6-digit OTP'}
-                  className="flex-1 rounded-lg border px-2.5 py-1 text-[11px]"
-                />
-                <button
-                  type="submit"
-                  className="rounded-lg bg-[#355E4B] px-3 py-1 text-[11px] font-semibold text-white"
-                >
-                  {isAr ? 'تأكيد' : 'Verify'}
-                </button>
-              </form>
-            )}
-          </div>
-
-          {/* TOTP 2FA */}
-          <div className="rounded-xl border studio-border p-3 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold flex items-center gap-1.5">
-                <QrCode className="h-3.5 w-3.5 text-[#C59B43]" />
-                <span>{isAr ? 'المصادقة الثنائية (TOTP 2FA)' : 'Two-Factor Authentication (TOTP)'}</span>
-              </span>
-              {profile.twoFactorEnabled ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onSaveProfile({ ...profile, twoFactorEnabled: false })
-                  }
-                  className="rounded-lg border border-[#B84A39]/40 px-2.5 py-1 text-[11px] text-[#B84A39]"
-                >
-                  {isAr ? 'تعطيل 2FA' : 'Disable 2FA'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowTotpSetup((v) => !v)}
-                  className="rounded-lg bg-[#355E4B] px-2.5 py-1 text-[11px] font-semibold text-white"
-                >
-                  {isAr ? 'تفعيل 2FA' : 'Enable 2FA'}
-                </button>
-              )}
-            </div>
-            {showTotpSetup && !profile.twoFactorEnabled && (
-              <form onSubmit={handleConfirmTotp} className="space-y-2 pt-1">
-                <div className="rounded-lg studio-surface-muted p-2 text-[11px] font-mono break-all">
-                  otpauth://totp/CHESSIUM:{profile.username}?secret={pendingTotpSecret}&issuer=CHESSIUM
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={totpCodeInput}
-                    onChange={(e) => setTotpCodeInput(e.target.value)}
-                    placeholder="123456"
-                    className="flex-1 rounded-lg border px-2.5 py-1 text-[11px]"
-                  />
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-[#C59B43] px-3 py-1 text-[11px] font-semibold text-[#121614]"
-                  >
-                    {isAr ? 'تفعيل' : 'Confirm'}
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-
-          {securityMessage && (
-            <p className="text-[11px] font-medium text-[#355E4B]">{securityMessage}</p>
-          )}
-        </div>
+        <SecuritySettings
+          locale={locale}
+          email={authEmail}
+          emailVerified={authEmailVerified}
+          profile={authProfile}
+          onRefreshProfile={onRefreshAuthProfile}
+          onOpenThemeEditor={onOpenThemeEditor}
+        />
       </section>
 
       {showImageEditor && (
@@ -717,12 +465,19 @@ export function ProfileWorkspace({
           initialImageUrl={profile.avatarUrl}
           initialOriginalUrl={profile.avatarOriginalUrl}
           initialCrop={profile.avatarCrop}
-          onSave={({ avatarUrl: nextAvatar, avatarOriginalUrl, avatarCrop }) => {
+          onSave={async ({ avatarUrl: croppedDataUrl }) => {
+            const blob = await (await fetch(croppedDataUrl)).blob();
+            const formData = new FormData();
+            formData.set('file', blob, 'profile.jpg');
+            const response = await fetch('/api/avatar', { method: 'POST', body: formData });
+            const result = await response.json();
+            if (!response.ok || !result.publicUrl) throw new Error(result.error || 'Profile image upload failed.');
+            const nextAvatar = result.publicUrl as string;
             onSaveProfile({
               ...profile,
               avatarUrl: nextAvatar,
-              avatarOriginalUrl,
-              avatarCrop,
+              avatarOriginalUrl: nextAvatar,
+              avatarCrop: { x: 0, y: 0, zoom: 1 },
             });
           }}
           onClose={() => setShowImageEditor(false)}

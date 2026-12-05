@@ -243,11 +243,6 @@ export interface ResourceItem {
 
 export interface UserProfile {
   publicUserId: string;
-  privateAccountId?: string;
-  email?: string;
-  emailVerified?: boolean;
-  twoFactorEnabled?: boolean;
-  twoFactorSecret?: string;
   displayName: string;
   username: string;
   bio: string;
@@ -260,7 +255,6 @@ export interface UserProfile {
   };
   featuredBookIds?: string[];
   personalAiElo?: number;
-  role: 'owner' | 'user';
   createdAt: string;
   friends: string[];
 }
@@ -363,11 +357,6 @@ export interface FamousChessBook {
   coverAccent: string;
   order: number;
   visible: boolean;
-}
-
-export interface SpotifyPlayerState {
-  url: string;
-  isExpanded: boolean;
 }
 
 export interface PersonalAiMessage {

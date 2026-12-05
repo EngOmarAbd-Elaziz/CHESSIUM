@@ -14,7 +14,7 @@ interface ProfileImageEditorModalProps {
     avatarUrl: string;
     avatarOriginalUrl: string;
     avatarCrop: { x: number; y: number; zoom: number };
-  }) => void;
+  }) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -36,6 +36,7 @@ export function ProfileImageEditorModal({
   const [cropX, setCropX] = useState(initialCrop?.x ?? 0);
   const [cropY, setCropY] = useState(initialCrop?.y ?? 0);
   const [zoom, setZoom] = useState(initialCrop?.zoom ?? 1);
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -45,6 +46,34 @@ export function ProfileImageEditorModal({
     x: 0,
     y: 0,
   });
+
+  React.useEffect(() => {
+    const image = new Image();
+    image.onload = () => setNaturalSize({ width: image.naturalWidth, height: image.naturalHeight });
+    image.onerror = () => setNaturalSize(null);
+    image.src = sourceUrl;
+    return () => { image.onload = null; image.onerror = null; };
+  }, [sourceUrl]);
+
+  const baseScale = naturalSize ? 220 / Math.min(naturalSize.width, naturalSize.height) : 1;
+  const renderedWidth = naturalSize ? naturalSize.width * baseScale * zoom : 220 * zoom;
+  const renderedHeight = naturalSize ? naturalSize.height * baseScale * zoom : 220 * zoom;
+  const maxOffsetX = Math.max(0, (renderedWidth - 220) / 2);
+  const maxOffsetY = Math.max(0, (renderedHeight - 220) / 2);
+  const clampCrop = (x: number, y: number) => ({
+    x: Math.max(-maxOffsetX, Math.min(maxOffsetX, x)),
+    y: Math.max(-maxOffsetY, Math.min(maxOffsetY, y)),
+  });
+
+  React.useEffect(() => {
+    const clamped = clampCrop(cropX, cropY);
+    // Keep crop coordinates inside the source image after zoom/dimension changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (clamped.x !== cropX) setCropX(clamped.x);
+    if (clamped.y !== cropY) setCropY(clamped.y);
+  // Clamp the saved position whenever the zoom or image dimensions change.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoom, naturalSize]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -85,8 +114,9 @@ export function ProfileImageEditorModal({
     if (!dragging) return;
     const dx = e.clientX - dragStartRef.current.px;
     const dy = e.clientY - dragStartRef.current.py;
-    setCropX(Math.max(-120, Math.min(120, dragStartRef.current.x + dx)));
-    setCropY(Math.max(-120, Math.min(120, dragStartRef.current.y + dy)));
+    const clamped = clampCrop(dragStartRef.current.x + dx, dragStartRef.current.y + dy);
+    setCropX(clamped.x);
+    setCropY(clamped.y);
   };
 
   const handlePointerUp = () => {
@@ -136,21 +166,15 @@ export function ProfileImageEditorModal({
         throw new Error('Failed to encode cropped avatar');
       }
 
-      // Safe replacement: only commit once new cropped image succeeded
-      onSave({
+      // Save only after the server confirms Storage upload and profile reference update.
+      await onSave({
         avatarUrl: croppedDataUrl,
         avatarOriginalUrl: sourceUrl,
         avatarCrop: { x: cropX, y: cropY, zoom },
       });
       onClose();
     } catch {
-      // Fallback: if cross-origin prevents canvas export, keep sourceUrl with crop metadata
-      onSave({
-        avatarUrl: sourceUrl,
-        avatarOriginalUrl: sourceUrl,
-        avatarCrop: { x: cropX, y: cropY, zoom },
-      });
-      onClose();
+      setError(isAr ? 'تعذر تجهيز القص النهائي. جرّب رفع الصورة مرة أخرى.' : 'Could not create the final crop. Please upload the image again.');
     } finally {
       setSaving(false);
     }
@@ -162,7 +186,7 @@ export function ProfileImageEditorModal({
       role="dialog"
       aria-modal="true"
     >
-      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border studio-border studio-surface shadow-2xl">
+        <div className="flex max-h-[min(90dvh,760px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border studio-border studio-surface shadow-2xl">
         {/* Fixed Header with non-scrolling Close X */}
         <div className="flex shrink-0 items-center justify-between border-b studio-border px-5 py-3.5">
           <div>
@@ -195,16 +219,18 @@ export function ProfileImageEditorModal({
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
                 onPointerCancel={handlePointerUp}
-                className="relative h-[220px] w-[220px] mx-auto overflow-hidden rounded-2xl border-2 border-[#C59B43] bg-[#121614] cursor-grab active:cursor-grabbing touch-none select-none"
+                className="relative h-[220px] w-[220px] mx-auto overflow-hidden rounded-2xl border-2 border-[#C59B43] bg-[#121614] cursor-grab active:cursor-grabbing touch-pan-x touch-pan-y select-none"
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={sourceUrl}
                   alt="Crop preview"
                   draggable={false}
-                  className="pointer-events-none h-full w-full object-cover"
+                  className="pointer-events-none absolute left-1/2 top-1/2 max-w-none"
                   style={{
-                    transform: `translate(${cropX}px, ${cropY}px) scale(${zoom})`,
+                    width: renderedWidth,
+                    height: renderedHeight,
+                    transform: `translate(calc(-50% + ${cropX}px), calc(-50% + ${cropY}px))`,
                   }}
                 />
                 <div className="pointer-events-none absolute inset-0 rounded-full border-2 border-white/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]" />
@@ -247,14 +273,16 @@ export function ProfileImageEditorModal({
                   <span>{isAr ? 'معاينة سطح المكتب' : 'Desktop Appearance'}</span>
                 </div>
                 <div className="flex items-center gap-3">
-                  <div className="h-16 w-16 overflow-hidden rounded-2xl border-2 border-[#C59B43] bg-[#121614] shrink-0">
+                  <div className="relative h-16 w-16 overflow-hidden rounded-2xl border-2 border-[#C59B43] bg-[#121614] shrink-0">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={sourceUrl}
                       alt="Desktop preview"
-                      className="h-full w-full object-cover"
+                      className="absolute left-1/2 top-1/2 max-w-none"
                       style={{
-                        transform: `translate(${cropX * 0.3}px, ${cropY * 0.3}px) scale(${zoom})`,
+                        width: renderedWidth * (64 / 220),
+                        height: renderedHeight * (64 / 220),
+                        transform: `translate(calc(-50% + ${cropX * (64 / 220)}px), calc(-50% + ${cropY * (64 / 220)}px))`,
                       }}
                     />
                   </div>
@@ -272,14 +300,16 @@ export function ProfileImageEditorModal({
                   <span>{isAr ? 'معاينة الهاتف' : 'Mobile Appearance'}</span>
                 </div>
                 <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 overflow-hidden rounded-full border border-[#C59B43] bg-[#121614] shrink-0">
+                  <div className="relative h-10 w-10 overflow-hidden rounded-full border border-[#C59B43] bg-[#121614] shrink-0">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={sourceUrl}
                       alt="Mobile preview"
-                      className="h-full w-full object-cover"
+                      className="absolute left-1/2 top-1/2 max-w-none"
                       style={{
-                        transform: `translate(${cropX * 0.18}px, ${cropY * 0.18}px) scale(${zoom})`,
+                        width: renderedWidth * (40 / 220),
+                        height: renderedHeight * (40 / 220),
+                        transform: `translate(calc(-50% + ${cropX * (40 / 220)}px), calc(-50% + ${cropY * (40 / 220)}px))`,
                       }}
                     />
                   </div>
