@@ -1,0 +1,105 @@
+'use client';
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+
+interface OverlayEntry {
+  id: string;
+  onClose?: () => void;
+}
+
+interface OverlayContextValue {
+  activeCount: number;
+  registerOverlay: (id: string, onClose?: () => void) => void;
+  unregisterOverlay: (id: string) => void;
+}
+
+const OverlayContext = createContext<OverlayContextValue | null>(null);
+
+export function OverlayProvider({ children }: { children: React.ReactNode }) {
+  const [stack, setStack] = useState<OverlayEntry[]>([]);
+  const savedScrollY = useRef<number>(0);
+  const wasLocked = useRef<boolean>(false);
+
+  const registerOverlay = useCallback((id: string, onClose?: () => void) => {
+    setStack((prev) => {
+      const filtered = prev.filter((item) => item.id !== id);
+      return [...filtered, { id, onClose }];
+    });
+  }, []);
+
+  const unregisterOverlay = useCallback((id: string) => {
+    setStack((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  // Centralized scroll lock & restoration
+  useEffect(() => {
+    if (stack.length > 0 && !wasLocked.current) {
+      savedScrollY.current = window.scrollY;
+      document.body.style.overflow = 'hidden';
+      document.body.style.touchAction = 'none';
+      wasLocked.current = true;
+    } else if (stack.length === 0 && wasLocked.current) {
+      document.body.style.overflow = '';
+      document.body.style.touchAction = '';
+      window.scrollTo(0, savedScrollY.current);
+      wasLocked.current = false;
+    }
+  }, [stack.length]);
+
+  // Global Escape handler for top-most blocking overlay only
+  useEffect(() => {
+    if (stack.length === 0) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        const top = stack[stack.length - 1];
+        if (top?.onClose) {
+          e.preventDefault();
+          e.stopPropagation();
+          top.onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [stack]);
+
+  return (
+    <OverlayContext.Provider
+      value={{
+        activeCount: stack.length,
+        registerOverlay,
+        unregisterOverlay,
+      }}
+    >
+      {children}
+    </OverlayContext.Provider>
+  );
+}
+
+export function useOverlayLock(
+  id: string,
+  isOpen: boolean,
+  onClose?: () => void
+): void {
+  const ctx = useContext(OverlayContext);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!ctx || !isOpen) return;
+    ctx.registerOverlay(id, () => onCloseRef.current?.());
+    return () => {
+      ctx.unregisterOverlay(id);
+    };
+  }, [ctx, id, isOpen]);
+}

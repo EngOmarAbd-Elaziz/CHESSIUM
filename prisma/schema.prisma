@@ -1,0 +1,190 @@
+// Phase 4: Scalable PostgreSQL + Prisma schema for multi-user publishing expansion
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String            @id @default(cuid())
+  email            String            @unique
+  name             String?
+  locale           String            @default("en")
+  activeThemeId    String            @default("warm-ivory")
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  books            Book[]
+  chessPositions   ChessPosition[]
+  chessGames       ChessGame[]
+  resources        Resource[]
+  collections      Collection[]
+  learningSections LearningSection[]
+  assets           Asset[]
+}
+
+model Book {
+  id                 String   @id @default(cuid())
+  ownerId            String
+  owner              User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title              String
+  subtitle           String?
+  description        String   @default("")
+  author             String   @default("")
+  coverColor         String   @default("#1E2421")
+  coverAccent        String   @default("#C59B43")
+  language           String   @default("en")
+  defaultOrientation String   @default("portrait")
+  archived           Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  pages              Page[]
+}
+
+model Page {
+  id              String        @id @default(cuid())
+  bookId          String
+  book            Book          @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  order           Int
+  title           String
+  orientation     String        @default("portrait")
+  backgroundColor String        @default("#FFFDF8")
+  showHeader      Boolean       @default(true)
+  headerText      String        @default("")
+  showFooter      Boolean       @default(true)
+  footerText      String        @default("")
+  showPageNumber  Boolean       @default(true)
+  marginMm        Int           @default(16)
+  elements        PageElement[]
+}
+
+model PageElement {
+  id       String  @id @default(cuid())
+  pageId   String
+  page     Page    @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  type     String
+  x        Float
+  y        Float
+  width    Float
+  height   Float
+  rotation Float   @default(0)
+  zIndex   Int     @default(1)
+  opacity  Float   @default(1)
+  locked   Boolean @default(false)
+  groupId  String?
+  payload  Json
+}
+
+model Template {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  titleEn     String
+  titleAr     String
+  category    String
+  orientation String   @default("portrait")
+  elements    Json
+  createdAt   DateTime @default(now())
+}
+
+model ChessPosition {
+  id              String   @id @default(cuid())
+  ownerId         String
+  owner           User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title           String
+  description     String   @default("")
+  fen             String
+  pgn             String?
+  orientation     String   @default("white")
+  boardTheme      String   @default("sage")
+  pieceSet        String   @default("classic")
+  showCoordinates Boolean  @default(true)
+  arrows          Json
+  annotations     Json
+  tags            String[]
+  isExercise      Boolean  @default(false)
+  linkedBookId    String?
+  linkedPageId    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model ChessGame {
+  id        String   @id @default(cuid())
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title     String
+  white     String?
+  black     String?
+  event     String?
+  year      Int?
+  pgn       String
+  notes     String   @default("")
+  createdAt DateTime @default(now())
+}
+
+model Collection {
+  id          String     @id @default(cuid())
+  ownerId     String
+  owner       User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name        String
+  description String     @default("")
+  color       String     @default("#C59B43")
+  resources   Resource[]
+}
+
+model Resource {
+  id             String      @id @default(cuid())
+  ownerId        String
+  owner          User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  type           String
+  title          String
+  url            String?
+  authorOrSource String?
+  description    String      @default("")
+  notes          String      @default("")
+  tags           String[]
+  collectionId   String?
+  collection     Collection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  linkedBookId   String?
+  linkedPageId   String?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+}
+
+model LearningSection {
+  id          String           @id @default(cuid())
+  ownerId     String
+  owner       User             @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  title       String
+  description String           @default("")
+  order       Int              @default(0)
+  lessons     LearningLesson[]
+}
+
+model LearningLesson {
+  id               String          @id @default(cuid())
+  sectionId        String
+  section          LearningSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  title            String
+  summary          String          @default("")
+  completed        Boolean         @default(false)
+  needsRevision    Boolean         @default(false)
+  notes            String          @default("")
+  linkedBookId     String?
+  linkedPageId     String?
+  linkedResourceId String?
+}
+
+model Asset {
+  id        String   @id @default(cuid())
+  ownerId   String
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  filename  String
+  mimeType  String
+  url       String
+  sizeBytes Int
+  createdAt DateTime @default(now())
+}

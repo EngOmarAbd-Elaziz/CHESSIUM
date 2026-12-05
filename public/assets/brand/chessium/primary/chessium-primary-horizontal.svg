@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 240" fill="none">
+  <defs>
+    <linearGradient id="cg-gold" x1="30" y1="18" x2="165" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E7C97B"/>
+      <stop offset="48%" stop-color="#C89D47"/>
+      <stop offset="100%" stop-color="#9A7228"/>
+    </linearGradient>
+    <linearGradient id="cg-gold-text" x1="250" y1="150" x2="780" y2="185" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E7C97B"/>
+      <stop offset="100%" stop-color="#B98D3B"/>
+    </linearGradient>
+  </defs>
+  <!-- Knight Symbol -->
+  <g transform="translate(20, 12)">
+    <path d="M126 16 C100 32 72 54 62 84 C54 108 70 124 94 134 C116 143 136 150 144 162 L116 162 C104 148 78 140 58 126 C40 113 38 90 48 68 C60 44 92 26 126 16 Z" fill="url(#cg-gold)"/>
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M128 18 L124 38 C134 45 144 56 152 68 L166 78 L151 104 C144 107 134 102 124 96 C113 91 104 96 102 104 C100 113 114 122 134 134 C146 142 154 152 158 162 L146 162 C136 145 112 135 94 125 C76 115 68 100 72 82 C76 62 96 42 128 18 Z M116 58 L131 63 L127 68 L113 62 Z" fill="url(#cg-gold)"/>
+    <path d="M56 130 C64 142 82 152 104 162 L44 162 C49 152 53 141 56 130 Z" fill="url(#cg-gold)"/>
+    <path d="M40 168 L160 168 L166 179 L34 179 Z" fill="url(#cg-gold)"/>
+    <path d="M28 186 L172 186 L178 199 L22 199 Z" fill="url(#cg-gold)"/>
+  </g>
+  <!-- Vertical Divider -->
+  <line x1="238" y1="44" x2="238" y2="188" stroke="#C89D47" stroke-width="2" stroke-opacity="0.75"/>
+  <!-- CHESSIUM Wordmark -->
+  <g fill="#FFFFFF" font-family="system-ui, -apple-system, 'Segoe UI', Arial, sans-serif" font-weight="700">
+    <text x="270" y="138" font-size="82" letter-spacing="4">C</text>
+    <text x="329" y="138" font-size="68" letter-spacing="6">HESS</text>
+    <text x="546" y="138" font-size="68" text-anchor="middle">I</text>
+    <text x="572" y="138" font-size="68" letter-spacing="6">UM</text>
+  </g>
+  <!-- Gold Diamond Accent over I (aligned directly above I) -->
+  <polygon points="546,66 554,75 546,84 538,75" fill="#D4AF61"/>
+  <!-- Tagline -->
+  <text x="275" y="176" fill="url(#cg-gold-text)" font-family="system-ui, -apple-system, 'Segoe UI', Arial, sans-serif" font-size="16" font-weight="500" letter-spacing="6.5">LEARN  •  IMPROVE  •  EXCEL</text>
+</svg>

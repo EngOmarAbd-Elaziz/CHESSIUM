@@ -1,26 +1,206 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --font-geist-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-geist-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-editorial-serif: Georgia, "Times New Roman", Cambria, serif;
+  --font-arabic: "Noto Sans Arabic", "Geeza Pro", "Tahoma", system-ui, sans-serif;
+  --studio-paper: #f4f1ea;
+  --studio-surface: #fffdf8;
+  --studio-surface-muted: #faf8f3;
+  --studio-charcoal: #1c221e;
+  --studio-charcoal-soft: #5a635d;
+  --studio-gold: #c59b43;
+  --studio-green: #355e4b;
+  --studio-border: #e2dccf;
+  --studio-canvas-desk: #e6e0d4;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-geist-sans), var(--font-arabic), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), monospace;
+  --font-serif: var(--font-editorial-serif), Georgia, serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+* {
+  box-sizing: border-box;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--studio-paper);
+  color: var(--studio-charcoal);
+  font-family: var(--font-geist-sans), var(--font-arabic), system-ui, sans-serif;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+/* Unified CSS-variable-driven studio classes */
+.studio-bg {
+  background-color: var(--studio-paper) !important;
+  color: var(--studio-charcoal) !important;
+}
+
+.studio-surface {
+  background-color: var(--studio-surface) !important;
+  border-color: var(--studio-border) !important;
+  color: var(--studio-charcoal) !important;
+}
+
+.studio-surface-muted {
+  background-color: var(--studio-surface-muted) !important;
+  border-color: var(--studio-border) !important;
+  color: var(--studio-charcoal) !important;
+}
+
+.studio-text-muted {
+  color: var(--studio-charcoal-soft) !important;
+}
+
+.studio-border {
+  border-color: var(--studio-border) !important;
+}
+
+.studio-accent-text {
+  color: var(--studio-gold) !important;
+}
+
+.studio-accent-bg {
+  background-color: var(--studio-gold) !important;
+}
+
+.studio-secondary-bg {
+  background-color: var(--studio-green) !important;
+}
+
+.studio-canvas-desk {
+  background-color: var(--studio-canvas-desk) !important;
+}
+
+/* Form controls inside themed surfaces */
+input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
+textarea,
+select {
+  background-color: var(--studio-surface-muted) !important;
+  color: var(--studio-charcoal) !important;
+  border-color: var(--studio-border) !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--studio-charcoal-soft) !important;
+  opacity: 0.78;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):focus,
+textarea:focus,
+select:focus {
+  border-color: var(--studio-green) !important;
+  outline: none;
+}
+
+select option {
+  background-color: var(--studio-surface);
+  color: var(--studio-charcoal);
+}
+
+/* Custom Scrollbar matching CHESSIUM Midnight Navy & Champagne Gold */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(197, 155, 67, 0.06);
+}
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(197, 155, 67, 0.55), rgba(53, 94, 75, 0.55));
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(197, 155, 67, 0.85), rgba(53, 94, 75, 0.8));
+  background-clip: content-box;
+}
+
+/* Recognizable Gold-Accented Pointer Cursor on fine-pointer desktop devices */
+@media (hover: hover) and (pointer: fine) {
+  body {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3 2l7.2 18.2 2.8-6.4 6.4-2.8L3 2z' fill='%231C221E' stroke='%23D4AF61' stroke-width='1.5' stroke-linejoin='round'/%3E%3C/svg%3E") 2 2, auto;
+  }
+  a, button, [role="button"], select, summary {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M3 2l7.2 18.2 2.8-6.4 6.4-2.8L3 2z' fill='%23C59B43' stroke='%231C221E' stroke-width='1.4' stroke-linejoin='round'/%3E%3C/svg%3E") 2 2, pointer;
+  }
+}
+
+/* Purposeful subtle UI animations & Reduced Motion accessibility */
+@keyframes chessiumFadeSlide {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.chessium-fade-in {
+  animation: chessiumFadeSlide 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Exact Print / PDF Export Rules */
+@media print {
+  @page {
+    size: 210mm 297mm;
+    margin: 0;
+  }
+
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    position: static !important;
+    display: block !important;
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-container {
+    display: block !important;
+    position: static !important;
+    overflow: visible !important;
+    width: auto !important;
+    height: auto !important;
+  }
+
+  .print-a4-page {
+    display: block !important;
+    position: relative !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+  }
+
+  .print-a4-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
+  }
 }

@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 220" fill="none">
+  <defs>
+    <linearGradient id="hl-gold" x1="30" y1="18" x2="165" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DFBC68"/>
+      <stop offset="50%" stop-color="#C1943C"/>
+      <stop offset="100%" stop-color="#966E24"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(14, 10)">
+    <path d="M126 16 C100 32 72 54 62 84 C54 108 70 124 94 134 C116 143 136 150 144 162 L116 162 C104 148 78 140 58 126 C40 113 38 90 48 68 C60 44 92 26 126 16 Z" fill="url(#hl-gold)"/>
+    <path fill-rule="evenodd" clip-rule="evenodd" d="M128 18 L124 38 C134 45 144 56 152 68 L166 78 L151 104 C144 107 134 102 124 96 C113 91 104 96 102 104 C100 113 114 122 134 134 C146 142 154 152 158 162 L146 162 C136 145 112 135 94 125 C76 115 68 100 72 82 C76 62 96 42 128 18 Z M116 58 L131 63 L127 68 L113 62 Z" fill="url(#hl-gold)"/>
+    <path d="M56 130 C64 142 82 152 104 162 L44 162 C49 152 53 141 56 130 Z" fill="url(#hl-gold)"/>
+    <path d="M40 168 L160 168 L166 179 L34 179 Z" fill="url(#hl-gold)"/>
+    <path d="M28 186 L172 186 L178 199 L22 199 Z" fill="url(#hl-gold)"/>
+  </g>
+  <line x1="226" y1="42" x2="226" y2="178" stroke="#C1943C" stroke-width="2" stroke-opacity="0.75"/>
+  <g fill="#0B1626" font-family="system-ui, -apple-system, 'Segoe UI', Arial, sans-serif" font-weight="700">
+    <text x="256" y="136" font-size="76" letter-spacing="4">C</text>
+    <text x="311" y="136" font-size="63" letter-spacing="5">HESS</text>
+    <text x="514" y="136" font-size="63" text-anchor="middle">I</text>
+    <text x="537" y="136" font-size="63" letter-spacing="5">UM</text>
+  </g>
+  <polygon points="514,70 521,78 514,86 507,78" fill="#C1943C"/>
+</svg>
