@@ -1307,23 +1307,16 @@ export function loadNotifications(): StudioNotification[] {
           id: 'notif_welcome',
           category: 'system',
           title: 'Welcome to CHESSIUM',
-          body: 'Your personal chess learning, A4 authoring, and analysis workspace is ready.',
+          body: 'Your personal chess learning, book authoring, and analysis workspace is ready.',
           read: false,
           createdAt: '2026-12-05T12:00:00.000Z',
-        },
-        {
-          id: 'notif_ai_gateway',
-          category: 'security',
-          title: 'AI Provider Keys Needed for Live LLM Chat',
-          body: 'Configure GEMINI_API_KEY or GROQ_API_KEY in server environment variables to enable live Personal AI responses.',
-          read: false,
-          createdAt: '2026-12-05T12:05:00.000Z',
         },
       ];
       window.localStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(seeded));
       return seeded;
     }
-    return JSON.parse(raw) as StudioNotification[];
+    const parsed = JSON.parse(raw) as StudioNotification[];
+    return parsed.filter((item) => item.id !== 'notif_ai_gateway');
   } catch {
     return [];
   }

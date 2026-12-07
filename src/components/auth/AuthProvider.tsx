@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { AuthChangeEvent, AuthError, Session, User } from '@supabase/supabase-js';
 import { getSupabaseBrowserClient } from '@/lib/supabase/browser';
 
@@ -8,6 +8,12 @@ export interface AuthProfile {
   id: string;
   role: 'user' | 'owner';
   accountIdLastSentAt: string | null;
+  accountIdInitialSentAt?: string | null;
+  onboardingCompleted?: boolean;
+  displayName?: string | null;
+  username?: string | null;
+  bio?: string | null;
+  passwordSet?: boolean;
 }
 
 interface AuthContextValue {
@@ -28,6 +34,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [mfaRequired, setMfaRequired] = useState(false);
   const [loading, setLoading] = useState(true);
   const [configurationError, setConfigurationError] = useState<string | null>(null);
+  const currentUserIdRef = useRef<string | null>(null);
 
   const refreshProfile = useCallback(async () => {
     if (!user) {
@@ -37,7 +44,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const supabase = getSupabaseBrowserClient();
     const { data, error } = await supabase
       .from('User')
-      .select('id, role, accountIdLastSentAt')
+      .select('id, role, accountIdLastSentAt, accountIdInitialSentAt, onboardingCompleted, displayName, username, bio, passwordSet')
       .eq('authUserId', user.id)
       .maybeSingle();
     if (error) throw error;
@@ -52,7 +59,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const supabase = getSupabaseBrowserClient();
       const hydrateUser = async (nextUser: User) => {
         const [profileResult, factorsResult, assuranceResult] = await Promise.all([
-          supabase.from('User').select('id, role, accountIdLastSentAt').eq('authUserId', nextUser.id).maybeSingle(),
+          supabase.from('User').select('id, role, accountIdLastSentAt, accountIdInitialSentAt, onboardingCompleted, displayName, username, bio, passwordSet').eq('authUserId', nextUser.id).maybeSingle(),
           supabase.auth.mfa.listFactors(),
           supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
         ]);
@@ -65,15 +72,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ));
         setLoading(false);
       };
-      const authChange = supabase.auth.onAuthStateChange((_event: AuthChangeEvent, session: Session | null) => {
+      const authChange = supabase.auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
         const nextUser = session?.user ?? null;
+        const prevUserId = currentUserIdRef.current;
+        currentUserIdRef.current = nextUser?.id ?? null;
         setUser(nextUser);
         if (!nextUser) {
           setProfile(null);
           setMfaRequired(false);
           setLoading(false);
         } else {
-          setLoading(true);
+          // Never reset loading=true on tab-switch TOKEN_REFRESHED / same-user events,
+          // which would unmount active security dialogs (change password/email/OTP).
+          const isSameUser = prevUserId === nextUser.id;
+          if (!isSameUser && event !== 'TOKEN_REFRESHED') {
+            setLoading(true);
+          }
           // Do network work after the auth callback returns to avoid holding its lock.
           window.setTimeout(() => { void hydrateUser(nextUser).catch(() => { if (active) setLoading(false); }); }, 0);
         }
@@ -83,6 +97,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void supabase.auth.getUser().then(async ({ data, error }: { data: { user: User | null }; error: AuthError | null }) => {
         if (!active) return;
         const nextUser = error ? null : data.user;
+        currentUserIdRef.current = nextUser?.id ?? null;
         setUser(nextUser);
         if (!nextUser) {
           setProfile(null);

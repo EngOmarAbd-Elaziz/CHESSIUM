@@ -740,7 +740,7 @@ export function BookEditor({
           </div>
 
           {/* Vertical Stacked Pages Workspace */}
-          <div className="flex-1 overflow-auto studio-desk p-6 sm:p-8 space-y-8 flex flex-col items-center">
+          <div className="flex-1 overflow-auto studio-desk p-3 sm:p-8 space-y-6 sm:space-y-8 flex flex-col items-center">
             {book.pages.map((p, idx) => {
               const isActive = p.id === activePage.id;
               return (

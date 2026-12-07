@@ -308,7 +308,7 @@ export function LibraryDashboard({
                   />
                   <div className="flex items-center justify-between text-[11px] text-[#CFCAC0]">
                     <span className="uppercase tracking-widest">
-                      {book.language === 'ar' ? 'AR · A4' : 'EN · A4'}
+                      {book.language === 'ar' ? 'AR' : 'EN'}
                     </span>
                     <span className="rounded-full bg-white/10 px-2 py-0.5 text-[10px]">
                       {book.pages.length} {pageLabel}

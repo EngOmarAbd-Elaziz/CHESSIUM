@@ -27,4 +27,4 @@ The templates use only documented variables:
 5. In Authentication → SMTP Settings, confirm the sender name is `CHESSIUM` and the sender address is the dedicated CHESSIUM Gmail address. Keep email link tracking disabled so Supabase action URLs remain intact.
 6. Use Supabase's template preview/test-email controls to inspect both English and Arabic. Test signup, password recovery, email change, and MFA reauthentication using a test account.
 
-The application calls Supabase Auth directly for these emails. The account-ID email is a separate server-side transactional message and still needs `RESEND_API_KEY` and `EMAIL_FROM`; the Auth SMTP setting is not exposed to application code.
+The application calls Supabase Auth directly for these emails. Custom application transactional emails (Account ID, welcome, onboarding, and security OTPs) use the separate Gmail SMTP configuration (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `EMAIL_FROM`) in `.env.local`; Supabase Auth's Dashboard SMTP setting remains separate.

@@ -13,7 +13,7 @@ interface ChessPieceSvgProps {
  * Crisp Staunton-inspired vector SVG chess pieces so diagrams render
  * identically across browsers, high-DPI screens, and A4 PDF exports.
  */
-export function ChessPieceSvg({
+export const ChessPieceSvg = React.memo(function ChessPieceSvg({
   piece,
   pieceSet = 'classic',
   className = 'h-[84%] w-[84%]',
@@ -135,4 +135,4 @@ export function ChessPieceSvg({
       )}
     </svg>
   );
-}
+});

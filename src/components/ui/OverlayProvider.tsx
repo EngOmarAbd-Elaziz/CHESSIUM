@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -36,7 +37,11 @@ export function OverlayProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const unregisterOverlay = useCallback((id: string) => {
-    setStack((prev) => prev.filter((item) => item.id !== id));
+    setStack((prev) =>
+      prev.some((item) => item.id === id)
+        ? prev.filter((item) => item.id !== id)
+        : prev
+    );
   }, []);
 
   // Centralized scroll lock & restoration
@@ -70,14 +75,17 @@ export function OverlayProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('keydown', handleKeyDown, true);
   }, [stack]);
 
+  const contextValue = useMemo(
+    () => ({
+      activeCount: stack.length,
+      registerOverlay,
+      unregisterOverlay,
+    }),
+    [stack.length, registerOverlay, unregisterOverlay]
+  );
+
   return (
-    <OverlayContext.Provider
-      value={{
-        activeCount: stack.length,
-        registerOverlay,
-        unregisterOverlay,
-      }}
-    >
+    <OverlayContext.Provider value={contextValue}>
       {children}
     </OverlayContext.Provider>
   );
@@ -95,11 +103,25 @@ export function useOverlayLock(
     onCloseRef.current = onClose;
   }, [onClose]);
 
+  const registerOverlay = ctx?.registerOverlay;
+  const unregisterOverlay = ctx?.unregisterOverlay;
+
   useEffect(() => {
-    if (!ctx || !isOpen) return;
-    ctx.registerOverlay(id, () => onCloseRef.current?.());
+    if (!registerOverlay || !unregisterOverlay || !isOpen) return;
+    const previouslyFocused =
+      typeof document !== 'undefined'
+        ? (document.activeElement as HTMLElement | null)
+        : null;
+    registerOverlay(id, () => onCloseRef.current?.());
     return () => {
-      ctx.unregisterOverlay(id);
+      unregisterOverlay(id);
+      if (
+        previouslyFocused &&
+        typeof previouslyFocused.focus === 'function' &&
+        document.contains(previouslyFocused)
+      ) {
+        previouslyFocused.focus({ preventScroll: true });
+      }
     };
-  }, [ctx, id, isOpen]);
+  }, [registerOverlay, unregisterOverlay, id, isOpen]);
 }

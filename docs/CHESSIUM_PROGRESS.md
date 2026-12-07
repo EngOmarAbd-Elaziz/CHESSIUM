@@ -22,7 +22,7 @@
 | **Database & Auth (Supabase Auth + OAuth + TOTP)** | **Implemented in repository** | `src/lib/supabase/*`, `src/components/auth/*`, `/login`, `/auth/callback`, `/update-password`, account security dialogs, trusted `User.role` and RLS SQL migrations. Google provider and Auth SMTP are configured in Supabase Dashboard per owner-provided status; live flows still need browser verification. |
 | **Supabase Storage** | **Implemented in repository** | Private audio route uses signed URLs and safe replacement. Avatar route validates and uploads cropped images, updates `User.avatarStoragePath`, then removes the previous owned file. Avatar use requires migration 0004. |
 | **Auth Email Templates** | **Prepared for Dashboard** | Six bilingual templates in `supabase/templates/`; not applied to the hosted project by this repository. |
-| **Python PyTorch Training Service** | **Blueprint / Dashboard Ready** | Requires Python FastAPI + PyTorch + Stockfish service setup for live GPU training on RTX 3050 (6 GB VRAM) |
+| **Chess Analysis Engine** | **Enhanced (Pure JS / `chess.js`)** | `src/lib/chessAi.ts` — non-blocking `analyzePlayedGameAsync`, caching, cancellation, timeout guard, move-by-move explanations (Stockfish permanently excluded) |
 
 ## 3. Verification Results
 - Checks for the external-service implementation are reported in the final project handoff; they verify local compilation and existing unit tests, not live Supabase or Google settings.
@@ -31,6 +31,6 @@
 1. Apply `supabase/migrations/0004_profile_avatars.sql` after the existing SQL migrations; do not run Prisma migrations against the manual SQL history.
 2. Apply the six HTML templates and confirm callback URLs and SMTP sender details in Supabase Dashboard.
 3. Replace any rotated Supabase publishable key still present in local `.env.local` without pasting keys into chat.
-4. Configure `RESEND_API_KEY` and `EMAIL_FROM` only if AccountID email delivery should be enabled.
+4. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and `EMAIL_FROM` in `.env.local` for Gmail SMTP transactional email delivery (Account ID, onboarding, and security OTPs).
 5. Manually test signup, Google OAuth, password recovery, MFA, email changes, avatar replacement, private audio access, and cross-user denial using test accounts.
 6. Studio books, lessons, community, and profile content remain primarily in browser `localStorage`; full cloud synchronization is separate remaining work.

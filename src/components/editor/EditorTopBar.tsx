@@ -86,7 +86,7 @@ export function EditorTopBar({
           className="inline-flex items-center gap-1.5 rounded-lg border border-[#36403A] bg-[#262E29] px-2.5 py-1.5 text-xs font-medium text-[#E8E2D5] transition-colors hover:border-[#C59B43] hover:text-white"
         >
           <ArrowLeft className={`h-3.5 w-3.5 ${isAr ? 'rotate-180' : ''}`} />
-          <span>{t.backToLibrary}</span>
+          <span className="hidden sm:inline">{t.backToLibrary}</span>
         </button>
 
         <input
@@ -94,7 +94,7 @@ export function EditorTopBar({
           value={bookTitle}
           onChange={(e) => onRenameBook(e.target.value)}
           aria-label={t.bookTitleLabel}
-          className="min-w-[140px] max-w-[260px] truncate rounded-md border border-transparent bg-transparent px-2 py-1 font-serif text-sm font-semibold text-[#FFFDF8] hover:border-[#3A453E] focus:border-[#C59B43] focus:bg-[#252C28] focus:outline-none"
+          className="min-w-[90px] max-w-[140px] sm:max-w-[260px] truncate rounded-md border border-transparent bg-transparent px-2 py-1 font-serif text-sm font-semibold text-[#FFFDF8] hover:border-[#3A453E] focus:border-[#C59B43] focus:bg-[#252C28] focus:outline-none"
         />
 
         <div className="hidden lg:flex items-center gap-1.5 rounded-full bg-[#262E29] px-2.5 py-1 text-[11px] text-[#CFCAC0]">

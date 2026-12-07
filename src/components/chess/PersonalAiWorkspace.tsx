@@ -1,17 +1,19 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, Square } from 'chess.js';
 import {
   AlertCircle,
+  BarChart3,
   Brain,
   ChevronLeft,
   ChevronRight,
-  Cpu,
+  Clock,
   Edit3,
   Film,
   Flag,
   MessageSquare,
+  Pause,
   Play,
   Plus,
   RotateCcw,
@@ -21,8 +23,14 @@ import {
 } from 'lucide-react';
 import { ChessboardView } from '@/components/chess/ChessboardView';
 import {
+  isPromotionMove,
+  PendingPromotion,
+  PromotionModal,
+  PromotionPiece,
+} from '@/components/chess/PromotionModal';
+import {
   AI_BOTS,
-  analyzePlayedGame,
+  analyzePlayedGameAsync,
   calculateNewElo,
   evaluateBoard,
   pickAiMove,
@@ -84,7 +92,14 @@ export function PersonalAiWorkspace({
   const [selectedModelId, setSelectedModelId] = useState<string>('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameText, setRenameText] = useState('');
-  const [showTrainingTab, setShowTrainingTab] = useState(false);
+  const [mobilePane, setMobilePane] = useState<'chat' | 'board'>('chat');
+  const [pendingPostGameOffer, setPendingPostGameOffer] = useState<{
+    pgn: string;
+    fen: string;
+    reason: string;
+    newElo: number;
+  } | null>(null);
+  const [runningPostAnalysis, setRunningPostAnalysis] = useState(false);
 
   // Analyst source state
   const [analystSource, setAnalystSource] = useState<AnalystSource>('pgn-fen');
@@ -100,8 +115,15 @@ export function PersonalAiWorkspace({
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
   const [isPlayingMatch, setIsPlayingMatch] = useState(false);
+  const [matchPaused, setMatchPaused] = useState(false);
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
+  const [timeControlMinutes, setTimeControlMinutes] = useState<number>(10);
+  const [playerTimeSec, setPlayerTimeSec] = useState<number>(600);
+  const [botTimeSec, setBotTimeSec] = useState<number>(600);
+  const [revealedClock, setRevealedClock] = useState<'player' | 'bot' | null>(null);
   const [matchStatusText, setMatchStatusText] = useState<string>('');
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+  const matchGenerationRef = useRef(0);
 
   // Fetch server-side configured models
   useEffect(() => {
@@ -168,7 +190,7 @@ export function PersonalAiWorkspace({
         customTitle ??
         (isAr ? 'محادثة شطرنج جديدة' : 'New Chess Study Session'),
       mode: targetMode,
-      modelId: selectedModelId || 'gemini-2.5-flash',
+      modelId: selectedModelId || '@cf/openai/gpt-oss-20b',
       messages: initialMessages,
       createdAt: now,
       updatedAt: now,
@@ -319,13 +341,13 @@ export function PersonalAiWorkspace({
     },
   ];
 
-  // Engine-grounded post-game or PGN analysis helper
-  const buildLocalAnalysisSummary = (
+  // Engine-grounded post-game or PGN analysis helper (non-blocking)
+  const buildLocalAnalysisSummaryAsync = async (
     pgnStr: string,
     finalFenStr: string,
     outcomeLabel?: string
-  ): string => {
-    const analysis = analyzePlayedGame(pgnStr);
+  ): Promise<string> => {
+    const analysis = await analyzePlayedGameAsync(pgnStr);
     const mistakes = analysis.moves.filter(
       (m) => m.classification === 'mistake' || m.classification === 'blunder'
     );
@@ -369,7 +391,7 @@ export function PersonalAiWorkspace({
     setAnalystError('');
     setFen(match.finalFen);
     setPgnHistory(match.pgn);
-    const summary = buildLocalAnalysisSummary(
+    const summary = await buildLocalAnalysisSummaryAsync(
       match.pgn,
       match.finalFen,
       `${match.source === 'bot' ? 'Bot Match' : 'Personal AI Match'} vs ${match.opponentName} (${match.result.toUpperCase()})`
@@ -448,7 +470,7 @@ export function PersonalAiWorkspace({
         return;
       }
       setFen(c.fen());
-      const summary = buildLocalAnalysisSummary(trimmed, c.fen(), 'PGN Game Analysis');
+      const summary = await buildLocalAnalysisSummaryAsync(trimmed, c.fen(), 'PGN Game Analysis');
       const engineMsg: PersonalAiMessage = {
         id: makeId('msg_pgn'),
         role: 'assistant',
@@ -537,28 +559,146 @@ export function PersonalAiWorkspace({
     };
     onSaveMatch(saved);
 
-    // Automatically start a post-game analysis conversation
-    const summary = buildLocalAnalysisSummary(
-      finalPgn,
-      finalFen,
-      `Post-Game Analysis — ${reason} (Personal AI Elo: ${newElo})`
-    );
-    const postMsg: PersonalAiMessage = {
-      id: makeId('msg_post'),
+    // Ask user if they want post-game analysis — never run automatically or consume tokens unasked
+    setPendingPostGameOffer({
+      pgn: finalPgn,
+      fen: finalFen,
+      reason,
+      newElo,
+    });
+    const offerMsg: PersonalAiMessage = {
+      id: makeId('msg_post_offer'),
       role: 'assistant',
-      content: summary,
+      content: isAr
+        ? `انتهت المباراة (${reason}). تصنيف الذكاء الشخصي الجديد: ${newElo}.\nهل تريد مني إجراء تحليل كامل للمباراة نقلة بنقلة الآن؟`
+        : `Match complete (${reason}). Your Personal AI Elo is now ${newElo}.\nWould you like me to run a move-by-move match analysis for this game?`,
       fen: finalFen,
       createdAt: new Date().toISOString(),
     };
-    createConversation('analyst', `Post-Game: ${reason}`, [postMsg]);
+    createConversation('analyst', `Match: ${reason}`, [offerMsg]);
+    setMobilePane('chat');
   };
+
+  const handleAcceptPostGameAnalysis = async () => {
+    if (!pendingPostGameOffer || runningPostAnalysis || !activeConv) return;
+    setRunningPostAnalysis(true);
+    try {
+      const summary = await buildLocalAnalysisSummaryAsync(
+        pendingPostGameOffer.pgn,
+        pendingPostGameOffer.fen,
+        `Post-Game Analysis — ${pendingPostGameOffer.reason} (Personal AI Elo: ${pendingPostGameOffer.newElo})`
+      );
+      const analysisMsg: PersonalAiMessage = {
+        id: makeId('msg_post_result'),
+        role: 'assistant',
+        content: summary,
+        fen: pendingPostGameOffer.fen,
+        createdAt: new Date().toISOString(),
+      };
+      onSaveConversations(
+        conversations.map((c) =>
+          c.id === activeConv.id
+            ? {
+                ...c,
+                messages: [...c.messages, analysisMsg],
+                updatedAt: new Date().toISOString(),
+              }
+            : c
+        )
+      );
+      setPendingPostGameOffer(null);
+    } catch {
+      const errMsg: PersonalAiMessage = {
+        id: makeId('msg_post_err'),
+        role: 'assistant',
+        content: isAr
+          ? 'تعذر إكمال التحليل في هذه اللحظة، لكن سجل مباراتك محفوظ ويمكنك متابعة المحادثة.'
+          : 'Could not complete the match analysis right now, but your game record is safe and we can continue chatting.',
+        createdAt: new Date().toISOString(),
+      };
+      onSaveConversations(
+        conversations.map((c) =>
+          c.id === activeConv.id
+            ? { ...c, messages: [...c.messages, errMsg], updatedAt: new Date().toISOString() }
+            : c
+        )
+      );
+    } finally {
+      setRunningPostAnalysis(false);
+    }
+  };
+
+  const handleDeclinePostGameAnalysis = () => {
+    if (!pendingPostGameOffer) return;
+    setPendingPostGameOffer(null);
+    if (!activeConv) return;
+    const declineMsg: PersonalAiMessage = {
+      id: makeId('msg_post_decline'),
+      role: 'assistant',
+      content: isAr
+        ? 'حسناً، لن أقوم بتشغيل التحليل. أخبرني بما تود مناقشته أو التدرب عليه.'
+        : 'Understood — no analysis was run. Let me know what you would like to discuss or practice next.',
+      createdAt: new Date().toISOString(),
+    };
+    onSaveConversations(
+      conversations.map((c) =>
+        c.id === activeConv.id
+          ? { ...c, messages: [...c.messages, declineMsg], updatedAt: new Date().toISOString() }
+          : c
+      )
+    );
+  };
+
+  const formatClock = (seconds: number) => {
+    if (timeControlMinutes === 0) return '∞';
+    const clamped = Math.max(0, seconds);
+    const m = Math.floor(clamped / 60);
+    const s = clamped % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  useEffect(() => {
+    if (!isPlayingMatch || matchPaused || timeControlMinutes === 0) return;
+    const timer = window.setInterval(() => {
+      const activeTurn = chess.turn();
+      if (activeTurn === playerColor) {
+        setPlayerTimeSec((prev) => {
+          if (prev <= 1) {
+            finishPersonalAiMatch(
+              'loss',
+              isAr ? 'انتهى وقتك — فاز الذكاء الشخصي' : 'Time expired — Personal AI wins',
+              chess
+            );
+            return 0;
+          }
+          return prev - 1;
+        });
+      } else {
+        setBotTimeSec((prev) => {
+          if (prev <= 1) {
+            finishPersonalAiMatch(
+              'win',
+              isAr ? 'انتهى وقت الذكاء الشخصي — فزت!' : 'AI ran out of time — You win!',
+              chess
+            );
+            return 0;
+          }
+          return prev - 1;
+        });
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPlayingMatch, matchPaused, timeControlMinutes, playerColor, fen]);
 
   const runAiReplyMove = (gameAfterUser: Chess, userSide: 'w' | 'b') => {
     const aiSide = userSide === 'w' ? 'b' : 'w';
     if (gameAfterUser.isGameOver() || gameAfterUser.turn() !== aiSide) return;
 
+    const gen = matchGenerationRef.current;
     const aiBot = AI_BOTS[3]; // ~1500 Elo calibrated engine for Personal AI play
     setTimeout(() => {
+      if (matchGenerationRef.current !== gen) return;
       const move = pickAiMove(gameAfterUser, aiBot, {});
       if (!move) return;
       const nextGame = new Chess();
@@ -587,11 +727,18 @@ export function PersonalAiWorkspace({
   };
 
   const handleStartPlaying = () => {
+    matchGenerationRef.current += 1;
     const fresh = new Chess();
     setFen(fresh.fen());
     setPgnHistory('');
     setSelectedSquare(null);
+    setPendingPromotion(null);
     setLastMove(null);
+    setMatchPaused(false);
+    setRevealedClock(null);
+    const secs = timeControlMinutes * 60;
+    setPlayerTimeSec(secs);
+    setBotTimeSec(secs);
     setMatchStatusText(
       isAr ? 'المباراة جارية ضد الذكاء الشخصي' : 'Match active vs Personal AI'
     );
@@ -601,8 +748,27 @@ export function PersonalAiWorkspace({
     }
   };
 
+  const handleRematch = () => {
+    matchGenerationRef.current += 1;
+    const fresh = new Chess();
+    setFen(fresh.fen());
+    setPgnHistory('');
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+    setLastMove(null);
+    setIsPlayingMatch(false);
+    setMatchPaused(false);
+    setRevealedClock(null);
+    const secs = timeControlMinutes * 60;
+    setPlayerTimeSec(secs);
+    setBotTimeSec(secs);
+    setMatchStatusText('');
+  };
+
   const handleResign = () => {
     if (!isPlayingMatch) return;
+    matchGenerationRef.current += 1;
+    setMatchPaused(false);
     const g = new Chess();
     try {
       if (pgnHistory) g.loadPgn(pgnHistory);
@@ -617,7 +783,12 @@ export function PersonalAiWorkspace({
     );
   };
 
-  const handleBoardMove = (from: string, to: string) => {
+  const handleBoardMove = (
+    from: string,
+    to: string,
+    promotion?: PromotionPiece
+  ) => {
+    if (isPlayingMatch && matchPaused) return;
     const game = new Chess();
     try {
       if (pgnHistory) game.loadPgn(pgnHistory);
@@ -628,12 +799,22 @@ export function PersonalAiWorkspace({
 
     if (isPlayingMatch && game.turn() !== playerColor) return;
 
+    if (!promotion && isPromotionMove(game, from, to)) {
+      setPendingPromotion({
+        from,
+        to,
+        color: game.turn(),
+      });
+      return;
+    }
+
     try {
-      const move = game.move({ from, to, promotion: 'q' });
+      const move = game.move({ from, to, promotion: promotion ?? 'q' });
       if (!move) return;
       setFen(game.fen());
       setPgnHistory(game.pgn());
       setSelectedSquare(null);
+      setPendingPromotion(null);
       setLastMove({ from: move.from, to: move.to });
 
       if (isPlayingMatch) {
@@ -657,72 +838,59 @@ export function PersonalAiWorkspace({
   };
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 sm:px-6 py-6 space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#C59B43]/15 px-3 py-1 text-[11px] font-semibold text-[#C59B43]">
+    <main className="mx-auto flex w-full max-w-[1680px] flex-col gap-2.5 px-2 sm:px-4 py-2 lg:h-[calc(100dvh-8rem)] lg:overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-1">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#C59B43]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#C59B43]">
             <Brain className="h-3.5 w-3.5" />
             <span>
               {isAr
                 ? 'الذكاء الشخصي (منفصل عن الروبوتات السبعة)'
-                : 'Personal Chess AI (Separate from 7 Bots)'}
+                : 'Personal Chess AI'}
             </span>
           </div>
-          <h1 className="mt-1.5 font-serif text-3xl font-semibold tracking-tight">
-            {isAr ? 'مساعد الشطرنج الشخصي' : 'Personal Chess AI'}
+          <h1 className="font-serif text-lg sm:text-xl font-semibold tracking-tight">
+            {isAr ? 'استوديو الذكاء الشخصي' : 'Personal Chess AI Studio'}
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-lg border studio-border studio-surface px-3 py-1.5 text-xs font-medium">
+          <span className="rounded-xl border studio-border studio-surface px-3 py-1.5 text-xs font-medium">
             {isAr ? 'تصنيف AI الشخصي:' : 'Personal AI Elo:'}{' '}
             <strong className="text-[#C59B43]">{personalAiElo}</strong>
           </span>
-          {availableModels.length > 0 && (
-            <select
-              value={selectedModelId}
-              onChange={(e) => setSelectedModelId(e.target.value)}
-              className="rounded-lg border px-3 py-1.5 text-xs"
+
+          {/* Mobile Chat / Board Switcher */}
+          <div className="flex lg:hidden rounded-xl border studio-border studio-surface p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setMobilePane('chat')}
+              className={`rounded-lg px-3 py-1 font-medium transition-colors ${
+                mobilePane === 'chat'
+                  ? 'bg-[#1C221E] text-[#FAF7F0]'
+                  : 'studio-text-muted'
+              }`}
             >
-              {availableModels.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label} ({m.tier})
-                </option>
-              ))}
-            </select>
-          )}
-          <button
-            type="button"
-            onClick={() => setShowTrainingTab((v) => !v)}
-            className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium ${
-              showTrainingTab
-                ? 'border-[#355E4B] bg-[#355E4B] text-white'
-                : 'studio-border studio-surface'
-            }`}
-          >
-            <Cpu className="h-3.5 w-3.5" />
-            <span>{isAr ? 'تدريب النموذج' : 'Neural Engine'}</span>
-          </button>
+              {isAr ? 'المحادثة' : 'Chat'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobilePane('board')}
+              className={`rounded-lg px-3 py-1 font-medium transition-colors ${
+                mobilePane === 'board'
+                  ? 'bg-[#1C221E] text-[#FAF7F0]'
+                  : 'studio-text-muted'
+              }`}
+            >
+              {isAr ? 'الرقعة' : 'Board'}
+            </button>
+          </div>
         </div>
       </div>
 
-      {showTrainingTab ? (
-        <section className="rounded-2xl border studio-border studio-surface p-6 space-y-4">
-          <h2 className="font-serif text-xl font-semibold">
-            {isAr
-              ? 'بنية النموذج العصبي للشطرنج (RTX 3050)'
-              : 'Chess Neural Model Architecture (RTX 3050)'}
-          </h2>
-          <p className="text-sm studio-text-muted max-w-3xl">
-            {isAr
-              ? 'يعتمد اللعب والتحليل على محرك شطرنج فعلي وقواعد قانونية صارمة، بينما تتولى النماذج اللغوية الشرح والمحادثة فقط.'
-              : 'Move generation and position evaluation rely on deterministic chess engine logic rather than LLM guesswork, while configured LLMs handle natural-language coaching and explanations.'}
-          </p>
-        </section>
-      ) : (
-        <div className="grid gap-5 lg:grid-cols-12 items-start">
+      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-12 items-stretch">
           {/* Left + Center: Visually Connected Conversations Sidebar + Chat Workspace */}
-          <div className="lg:col-span-8 flex overflow-hidden rounded-2xl border studio-border studio-surface shadow-xs min-h-[580px]">
+          <div className={`${mobilePane === 'chat' ? 'flex' : 'hidden lg:flex'} lg:col-span-7 min-h-[480px] lg:min-h-0 overflow-hidden rounded-2xl border studio-border studio-surface shadow-xs`}>
             {/* Collapsible Conversations Sidebar */}
             <aside
               className={`flex flex-col border-e studio-border studio-surface-muted transition-all duration-200 ${
@@ -1065,6 +1233,33 @@ export function PersonalAiWorkspace({
                     <div className="whitespace-pre-wrap">{msg.content}</div>
                   </div>
                 ))}
+                {pendingPostGameOffer && (
+                  <div className="me-6 rounded-xl border border-[#C59B43]/50 bg-[#C59B43]/10 p-3 text-xs space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={runningPostAnalysis}
+                        onClick={() => void handleAcceptPostGameAnalysis()}
+                        className="chessium-interactive inline-flex items-center gap-1.5 rounded-lg bg-[#355E4B] px-3 py-1.5 font-semibold text-white disabled:opacity-60"
+                      >
+                        <BarChart3 className="h-3.5 w-3.5" />
+                        <span>
+                          {runningPostAnalysis
+                            ? isAr ? 'جارٍ تحليل المباراة…' : 'Analyzing match…'
+                            : isAr ? 'نعم، حلّل المباراة' : 'Run Match Analysis'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={runningPostAnalysis}
+                        onClick={handleDeclinePostGameAnalysis}
+                        className="rounded-lg border studio-border studio-surface px-3 py-1.5 font-medium hover:border-[#C59B43]"
+                      >
+                        {isAr ? 'لا، أكمل المحادثة' : 'No, continue chatting'}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <form onSubmit={handleSendMessage} className="flex gap-2 pt-2 border-t studio-border">
@@ -1088,31 +1283,11 @@ export function PersonalAiWorkspace({
             </section>
           </div>
 
-          {/* Right: Chessboard Panel + Play Controls */}
-          <section className="lg:col-span-4 rounded-2xl border studio-border studio-surface p-4 space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold">
-                {isPlayingMatch
-                  ? isAr
-                    ? 'مباراة مباشرة'
-                    : 'Live Match vs AI'
-                  : isAr
-                    ? 'الرقعة والتحليل'
-                    : 'Interactive Board'}
-              </span>
-              <span className="rounded-full bg-[#355E4B]/15 px-2.5 py-0.5 font-mono font-semibold text-[#355E4B]">
-                Eval: {(staticEvalCp / 100).toFixed(2)}
-              </span>
-            </div>
-
-            {matchStatusText && (
-              <div className="rounded-lg studio-surface-muted border studio-border px-2.5 py-1.5 text-[11px] font-medium">
-                {matchStatusText}
-              </div>
-            )}
-
-            <div className="flex items-start gap-2">
-              <div className="flex-1">
+          {/* Right: Chessboard + All Controls in Side Panel */}
+          <section className={`${mobilePane === 'board' ? 'flex' : 'hidden lg:flex'} lg:col-span-5 min-h-0 flex-col sm:flex-row items-stretch gap-3 overflow-y-auto lg:overflow-hidden rounded-2xl border studio-border studio-surface p-3`}>
+            {/* Chessboard */}
+            <div className="flex flex-1 min-w-0 items-center justify-center">
+              <div className="w-full max-w-[min(100%,calc(100dvh-13.5rem))]">
                 <ChessboardView
                   fen={fen}
                   orientation={playerColor === 'w' ? 'white' : 'black'}
@@ -1135,58 +1310,188 @@ export function PersonalAiWorkspace({
                   onPieceDrop={handleBoardMove}
                 />
               </div>
-
-              {/* Beside the chessboard: Resign & Rematch */}
-              <div className="flex flex-col gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleResign}
-                  disabled={!isPlayingMatch}
-                  title={isAr ? 'انسحاب' : 'Resign'}
-                  className="inline-flex flex-col items-center gap-1 rounded-xl border studio-border px-2.5 py-2 text-[10px] font-medium text-[#B84A39] hover:bg-[#B84A39]/10 disabled:opacity-40"
-                >
-                  <Flag className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'انسحاب' : 'Resign'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleStartPlaying}
-                  title={isAr ? 'إعادة مباراة' : 'Rematch'}
-                  className="inline-flex flex-col items-center gap-1 rounded-xl border studio-border px-2.5 py-2 text-[10px] font-medium hover:border-[#C59B43]"
-                >
-                  <RotateCcw className="h-3.5 w-3.5 text-[#C59B43]" />
-                  <span>{isAr ? 'إعادة' : 'Rematch'}</span>
-                </button>
-              </div>
             </div>
 
-            {/* Underneath the chessboard: Start Playing */}
-            <div className="flex items-center gap-2 pt-1">
-              <select
-                value={playerColor}
-                onChange={(e) => setPlayerColor(e.target.value as 'w' | 'b')}
-                disabled={isPlayingMatch}
-                className="rounded-xl border px-2.5 py-2 text-xs"
-              >
-                <option value="w">{isAr ? 'الأبيض' : 'White'}</option>
-                <option value="b">{isAr ? 'الأسود' : 'Black'}</option>
-              </select>
-              <button
-                type="button"
-                onClick={handleStartPlaying}
-                className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#1C221E] px-4 py-2 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2B352F]"
-              >
-                <Play className="h-3.5 w-3.5 text-[#D4AF61]" />
-                <span>{isAr ? 'ابدأ اللعب' : 'Start Playing'}</span>
-              </button>
-            </div>
+            {/* Side Control Column (Collapses into compact icon rail during active match) */}
+            <div
+              className={`flex shrink-0 flex-col justify-between gap-2.5 border-t sm:border-t-0 sm:border-s studio-border pt-3 sm:pt-0 sm:ps-3 transition-all ${
+                isPlayingMatch
+                  ? 'sm:w-16 items-center'
+                  : 'sm:w-48 lg:w-44 xl:w-48 overflow-y-auto'
+              }`}
+            >
+              {isPlayingMatch ? (
+                <>
+                  {/* Compact Bot & Player Timer Icons */}
+                  <div className="flex sm:flex-col items-center gap-3 w-full justify-center">
+                    {(['bot', 'player'] as const).map((side) => {
+                      const isBot = side === 'bot';
+                      const isActiveClock =
+                        !matchPaused &&
+                        (isBot ? chess.turn() !== playerColor : chess.turn() === playerColor);
+                      const timeStr = formatClock(isBot ? botTimeSec : playerTimeSec);
+                      const label = isBot
+                        ? isAr ? `وقت الذكاء الاصطناعي: ${timeStr}` : `AI Clock: ${timeStr}`
+                        : isAr ? `وقتك: ${timeStr}` : `Your Clock: ${timeStr}`;
+                      const isOpen = revealedClock === side;
+                      return (
+                        <div key={side} className="group relative flex flex-col items-center">
+                          <button
+                            type="button"
+                            onClick={() => setRevealedClock((prev) => (prev === side ? null : side))}
+                            aria-label={label}
+                            title={label}
+                            className={`relative flex h-10 w-10 items-center justify-center rounded-xl border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C59B43] ${
+                              isActiveClock
+                                ? 'border-[#C59B43] bg-[#C59B43]/15 text-[#C59B43] shadow-sm'
+                                : 'studio-border studio-surface-muted studio-text-muted'
+                            }`}
+                          >
+                            <Clock className="h-4 w-4" />
+                            {isActiveClock && (
+                              <span className="absolute -top-1 -end-1 h-2.5 w-2.5 rounded-full bg-[#C59B43] animate-pulse" />
+                            )}
+                          </button>
+                          <span className="mt-1 text-[9px] font-semibold uppercase tracking-wider studio-text-muted">
+                            {isBot ? 'AI' : isAr ? 'أنت' : 'You'}
+                          </span>
+                          {/* Hover / Focus / Tap Time Tooltip */}
+                          <div
+                            role="status"
+                            className={`pointer-events-none absolute end-12 top-1/2 -translate-y-1/2 z-20 whitespace-nowrap rounded-lg border border-[#C59B43]/40 bg-[#0B1626] px-2.5 py-1 font-mono text-xs font-semibold text-[#FAF7F0] shadow-lg transition-opacity ${
+                              isOpen
+                                ? 'opacity-100'
+                                : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+                            }`}
+                          >
+                            {timeStr}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
 
-            <div className="text-[10px] font-mono studio-text-muted break-all">
-              FEN: {fen}
+                  {/* Compact In-Game Action Icons (Pause/Resume, Resign, Rematch) */}
+                  <div className="flex sm:flex-col items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMatchPaused((p) => !p)}
+                      aria-label={
+                        matchPaused
+                          ? isAr ? 'استئناف المباراة' : 'Resume Match'
+                          : isAr ? 'إيقاف مؤقت' : 'Pause Match'
+                      }
+                      title={
+                        matchPaused
+                          ? isAr ? 'استئناف' : 'Resume'
+                          : isAr ? 'إيقاف مؤقت' : 'Pause'
+                      }
+                      className={`flex h-10 w-10 items-center justify-center rounded-xl border transition-colors ${
+                        matchPaused
+                          ? 'border-[#C59B43] bg-[#C59B43] text-[#141815]'
+                          : 'studio-border studio-surface-muted hover:border-[#C59B43]'
+                      }`}
+                    >
+                      {matchPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResign}
+                      aria-label={isAr ? 'انسحاب' : 'Resign'}
+                      title={isAr ? 'انسحاب' : 'Resign'}
+                      className="flex h-10 w-10 items-center justify-center rounded-xl border studio-border text-[#B84A39] hover:bg-[#B84A39]/10"
+                    >
+                      <Flag className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRematch}
+                      aria-label={isAr ? 'إعادة مباراة' : 'Rematch'}
+                      title={isAr ? 'إعادة مباراة' : 'Rematch'}
+                      className="flex h-10 w-10 items-center justify-center rounded-xl border studio-border text-[#C59B43] hover:border-[#C59B43]"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-2.5">
+                  <div className="flex flex-col gap-1.5 text-xs">
+                    <span className="font-semibold">
+                      {isAr ? 'الرقعة والتحليل' : 'Interactive Board'}
+                    </span>
+                    <span className="self-start rounded-full bg-[#355E4B]/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#355E4B]">
+                      Eval: {(staticEvalCp / 100).toFixed(2)}
+                    </span>
+                  </div>
+
+                  {matchStatusText && (
+                    <div className="rounded-lg studio-surface-muted border studio-border px-2.5 py-1.5 text-[11px] font-medium">
+                      {matchStatusText}
+                    </div>
+                  )}
+
+                  <div className="space-y-2 pt-1">
+                    <label className="block text-[11px] font-medium studio-text-muted">
+                      {isAr ? 'لونك' : 'Your Side'}
+                      <select
+                        value={playerColor}
+                        onChange={(e) => setPlayerColor(e.target.value as 'w' | 'b')}
+                        className="mt-1 w-full rounded-xl border px-2.5 py-2 text-xs"
+                      >
+                        <option value="w">{isAr ? 'الأبيض' : 'White'}</option>
+                        <option value="b">{isAr ? 'الأسود' : 'Black'}</option>
+                      </select>
+                    </label>
+
+                    <label className="block text-[11px] font-medium studio-text-muted">
+                      {isAr ? 'التوقيت' : 'Time Control'}
+                      <select
+                        value={timeControlMinutes}
+                        onChange={(e) => {
+                          const mins = Number(e.target.value);
+                          setTimeControlMinutes(mins);
+                          setPlayerTimeSec(mins * 60);
+                          setBotTimeSec(mins * 60);
+                        }}
+                        className="mt-1 w-full rounded-xl border px-2.5 py-2 text-xs"
+                      >
+                        <option value={0}>{isAr ? 'بدون وقت' : 'Untimed'}</option>
+                        <option value={3}>{isAr ? '3 دقائق' : '3 min'}</option>
+                        <option value={5}>{isAr ? '5 دقائق' : '5 min'}</option>
+                        <option value={10}>{isAr ? '10 دقائق' : '10 min'}</option>
+                        <option value={15}>{isAr ? '15 دقيقة' : '15 min'}</option>
+                      </select>
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={handleStartPlaying}
+                      aria-label={isAr ? 'ابدأ اللعب' : 'Start Playing'}
+                      className="chessium-interactive w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#1C221E] px-3 py-2 text-xs font-semibold text-[#FAF7F0] hover:bg-[#2B352F]"
+                    >
+                      <Play className="h-3.5 w-3.5 text-[#D4AF61]" />
+                      <span>{isAr ? 'ابدأ اللعب' : 'Start Playing'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </section>
         </div>
-      )}
+      <PromotionModal
+        locale={locale}
+        pending={pendingPromotion}
+        onSelect={(piece) => {
+          if (pendingPromotion) {
+            handleBoardMove(pendingPromotion.from, pendingPromotion.to, piece);
+          }
+        }}
+        onCancel={() => {
+          setPendingPromotion(null);
+          setSelectedSquare(null);
+        }}
+      />
     </main>
   );
 }

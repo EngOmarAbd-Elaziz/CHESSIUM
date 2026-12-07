@@ -1,36 +1,44 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, Square } from 'chess.js';
 import {
   Award,
   BarChart3,
   Bot,
-  Brain,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Clock,
   Flag,
+  Pause,
   Play,
   RotateCcw,
   Sparkles,
   Swords,
   Trophy,
-  Video,
+  X,
 } from 'lucide-react';
 import { ChessboardView } from '@/components/chess/ChessboardView';
+import {
+  isPromotionMove,
+  PendingPromotion,
+  PromotionModal,
+  PromotionPiece,
+} from '@/components/chess/PromotionModal';
 import {
   AI_BOTS,
   AiBotProfile,
   AiTrainingState,
-  analyzePlayedGame,
+  analyzePlayedGameAsync,
   calculateNewElo,
   EloRecord,
   GameAnalysisResult,
   MoveClassification,
   pickAiMove,
-  runAiSelfPlayGame,
   trainAiFromPgn,
 } from '@/lib/chessAi';
-import { CHESS_STUDY_LIBRARY } from '@/lib/chessLibraryData';
 import { Locale, ResourceItem, SavedChessMatch } from '@/types/studio';
 
 interface PlayAiWorkspaceProps {
@@ -69,7 +77,6 @@ export function PlayAiWorkspace({
   locale,
   eloRecord,
   aiTraining,
-  resources,
   onUpdateElo,
   onUpdateAiTraining,
   onSaveMatch,
@@ -82,7 +89,10 @@ export function PlayAiWorkspace({
   const [pgn, setPgn] = useState<string>('');
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
   const [lastMove, setLastMove] = useState<{ from: string; to: string } | null>(null);
-  const [gameActive, setGameActive] = useState<boolean>(true);
+  const [matchStarted, setMatchStarted] = useState<boolean>(false);
+  const [matchPaused, setMatchPaused] = useState<boolean>(false);
+  const [gameActive, setGameActive] = useState<boolean>(false);
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
   const [gameResult, setGameResult] = useState<{
     outcome: 'win' | 'loss' | 'draw';
     reason: string;
@@ -93,7 +103,10 @@ export function PlayAiWorkspace({
   // Post-game analysis state
   const [analysis, setAnalysis] = useState<GameAnalysisResult | null>(null);
   const [reviewPly, setReviewPly] = useState<number>(-1);
-  const [isTrainingBusy, setIsTrainingBusy] = useState(false);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysisProgress, setAnalysisProgress] = useState(0);
+  const [analysisError, setAnalysisError] = useState('');
+  const analysisAbortRef = useRef<AbortController | null>(null);
 
   // Game Time Control state (3, 5, 10, 15, 20, 30, 45, 60 min)
   const [timeMinutes, setTimeMinutes] = useState<number>(10);
@@ -111,11 +124,11 @@ export function PlayAiWorkspace({
   }, [fen]);
 
   const legalTargets = useMemo(() => {
-    if (!gameActive || !selectedSquare || chess.turn() !== playerColor) return [];
+    if (!matchStarted || matchPaused || !gameActive || !selectedSquare || chess.turn() !== playerColor) return [];
     return chess
       .moves({ square: selectedSquare as Square, verbose: true })
       .map((m) => m.to);
-  }, [gameActive, selectedSquare, chess, playerColor]);
+  }, [matchStarted, matchPaused, gameActive, selectedSquare, chess, playerColor]);
 
   const finishGame = (
     outcome: 'win' | 'loss' | 'draw',
@@ -183,9 +196,9 @@ export function PlayAiWorkspace({
     });
   };
 
-  // AI Turn Effect
+  // AI Turn Effect — only runs after explicit Start Playing & when not paused
   useEffect(() => {
-    if (!gameActive) return;
+    if (!matchStarted || matchPaused || !gameActive) return;
     if (chess.isGameOver()) return;
     if (chess.turn() === playerColor) return;
 
@@ -224,10 +237,14 @@ export function PlayAiWorkspace({
 
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fen, gameActive, playerColor, selectedBot]);
+  }, [fen, matchStarted, matchPaused, gameActive, playerColor, selectedBot]);
 
-  const tryPlayerMove = (from: string, to: string) => {
-    if (!gameActive || chess.turn() !== playerColor) return;
+  const executePlayerMove = (
+    from: string,
+    to: string,
+    promotion?: PromotionPiece
+  ) => {
+    if (!matchStarted || matchPaused || !gameActive || chess.turn() !== playerColor) return;
     const game = new Chess();
     if (pgn) {
       try {
@@ -239,8 +256,13 @@ export function PlayAiWorkspace({
       game.load(fen);
     }
 
+    if (!promotion && isPromotionMove(game, from, to)) {
+      setPendingPromotion({ from, to, color: playerColor });
+      return;
+    }
+
     try {
-      const move = game.move({ from, to, promotion: 'q' });
+      const move = game.move({ from, to, promotion: promotion ?? 'q' });
       if (!move) return;
       const nextFen = game.fen();
       const nextPgn = game.pgn();
@@ -248,6 +270,7 @@ export function PlayAiWorkspace({
       setPgn(nextPgn);
       setLastMove({ from: move.from, to: move.to });
       setSelectedSquare(null);
+      setPendingPromotion(null);
 
       if (game.isCheckmate()) {
         finishGame('win', isAr ? 'فوز بكش مات!' : 'You won by Checkmate!', nextPgn);
@@ -259,8 +282,12 @@ export function PlayAiWorkspace({
     }
   };
 
+  const tryPlayerMove = (from: string, to: string) => {
+    executePlayerMove(from, to);
+  };
+
   const handleSquareClick = (square: string) => {
-    if (!gameActive || chess.turn() !== playerColor) return;
+    if (!matchStarted || matchPaused || !gameActive || chess.turn() !== playerColor) return;
     if (selectedSquare && legalTargets.includes(square as Square)) {
       tryPlayerMove(selectedSquare, square);
       return;
@@ -282,15 +309,25 @@ export function PlayAiWorkspace({
     setPgn('');
     setSelectedSquare(null);
     setLastMove(null);
+    setPendingPromotion(null);
     setGameResult(null);
     setAnalysis(null);
     setReviewPly(-1);
+    setMatchPaused(false);
+    setMatchStarted(false);
+    setGameActive(false);
+  };
+
+  const handleBeginMatch = () => {
+    if (gameResult) return;
+    setMatchPaused(false);
+    setMatchStarted(true);
     setGameActive(true);
   };
 
-  // Turn-based clock countdown + timeout detection
+  // Turn-based clock countdown + timeout detection (never runs before Start Playing or while paused)
   useEffect(() => {
-    if (!gameActive || chess.isGameOver()) return;
+    if (!matchStarted || matchPaused || !gameActive || chess.isGameOver()) return;
     const activeTurn = chess.turn();
     const timer = setInterval(() => {
       if (activeTurn === 'w') {
@@ -323,65 +360,43 @@ export function PlayAiWorkspace({
     }, 1000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gameActive, fen, playerColor]);
+  }, [matchStarted, matchPaused, gameActive, fen, playerColor]);
 
-  const handleRunAnalysis = () => {
-    if (!pgn) return;
-    const res = analyzePlayedGame(pgn);
-    setAnalysis(res);
-    if (res.moves.length > 0) {
-      setReviewPly(0);
+  const handleRunAnalysis = async () => {
+    if (!pgn || analyzing) return;
+    analysisAbortRef.current?.abort();
+    const controller = new AbortController();
+    analysisAbortRef.current = controller;
+    setAnalyzing(true);
+    setAnalysisProgress(0);
+    setAnalysisError('');
+    try {
+      const res = await analyzePlayedGameAsync(pgn, {
+        signal: controller.signal,
+        onProgress: (pct) => setAnalysisProgress(pct),
+      });
+      setAnalysis(res);
+      if (res.moves.length > 0) {
+        setReviewPly(0);
+      }
+    } catch (err) {
+      if ((err as Error)?.name !== 'AbortError') {
+        setAnalysisError(
+          isAr
+            ? 'تعذر إكمال تحليل المباراة. يمكنك المحاولة مجدداً.'
+            : 'Could not complete match analysis. Please try again.'
+        );
+      }
+    } finally {
+      setAnalyzing(false);
+      analysisAbortRef.current = null;
     }
   };
 
-  const handleTrainSelfPlay = (count: number) => {
-    setIsTrainingBusy(true);
-    setTimeout(() => {
-      let book = { ...aiTraining.openingBook };
-      let added = 0;
-      for (let i = 0; i < count; i++) {
-        const res = runAiSelfPlayGame(book);
-        book = res.nextBook;
-        added += res.newPositions;
-      }
-      onUpdateAiTraining({
-        ...aiTraining,
-        gamesTrained: aiTraining.gamesTrained + count,
-        selfPlayGames: aiTraining.selfPlayGames + count,
-        positionsLearned: aiTraining.positionsLearned + added,
-        openingBook: book,
-        lastTrainedAt: new Date().toISOString(),
-      });
-      setIsTrainingBusy(false);
-    }, 80);
-  };
-
-  const handleTrainFromVideosAndLibrary = () => {
-    setIsTrainingBusy(true);
-    setTimeout(() => {
-      let book = { ...aiTraining.openingBook };
-      let added = 0;
-      let count = 0;
-      CHESS_STUDY_LIBRARY.forEach((item) => {
-        if (item.pgn) {
-          const res = trainAiFromPgn(item.pgn, book);
-          book = res.nextBook;
-          added += res.newPositions;
-          count++;
-        }
-      });
-      // Also count video resources as study sources
-      const videoCount = resources.filter((r) => r.type === 'video').length;
-      onUpdateAiTraining({
-        ...aiTraining,
-        gamesTrained: aiTraining.gamesTrained + count + videoCount,
-        videoGamesTrained: aiTraining.videoGamesTrained + count + videoCount,
-        positionsLearned: aiTraining.positionsLearned + added,
-        openingBook: book,
-        lastTrainedAt: new Date().toISOString(),
-      });
-      setIsTrainingBusy(false);
-    }, 80);
+  const handleCancelAnalysis = () => {
+    analysisAbortRef.current?.abort();
+    analysisAbortRef.current = null;
+    setAnalyzing(false);
   };
 
   const reviewedMove =
@@ -446,40 +461,79 @@ export function PlayAiWorkspace({
                   {playerColor === 'w' ? formatClock(blackSeconds) : formatClock(whiteSeconds)}
                 </span>
                 <span className="rounded-full studio-surface-muted border studio-border px-2.5 py-0.5 text-[11px]">
-                  {gameActive
-                    ? chess.turn() === playerColor
+                  {!matchStarted && !gameResult
+                    ? isAr
+                      ? 'بانتظار البدء'
+                      : 'Ready to start'
+                    : matchPaused
                       ? isAr
-                        ? 'دورك للعب'
-                        : 'Your turn'
-                      : isAr
-                        ? 'البوت يفكر…'
-                        : 'Bot thinking…'
-                    : isAr
-                      ? 'انتهت المباراة'
-                      : 'Game Over'}
+                        ? 'متوقف مؤقتاً'
+                        : 'Paused'
+                      : gameActive
+                        ? chess.turn() === playerColor
+                          ? isAr
+                            ? 'دورك للعب'
+                            : 'Your turn'
+                          : isAr
+                            ? 'البوت يفكر…'
+                            : 'Bot thinking…'
+                        : isAr
+                          ? 'انتهت المباراة'
+                          : 'Game Over'}
                 </span>
               </div>
             </div>
 
-            <div className="mx-auto max-w-[460px]">
-              <ChessboardView
-                fen={displayFen}
-                orientation={playerColor === 'w' ? 'white' : 'black'}
-                boardTheme="sage"
-                pieceSet="classic"
-                showCoordinates
-                interactive={gameActive && !analysis}
-                selectedSquare={selectedSquare}
-                legalTargets={legalTargets}
-                lastMove={
-                  reviewedMove
-                    ? { from: reviewedMove.from, to: reviewedMove.to }
-                    : lastMove
+            <div className="relative mx-auto max-w-[460px]">
+              <div
+                className={
+                  !matchStarted && !gameResult
+                    ? 'blur-[3px] pointer-events-none select-none transition-all duration-300'
+                    : 'transition-all duration-300'
                 }
-                arrows={displayArrows}
-                onSquareClick={handleSquareClick}
-                onPieceDrop={tryPlayerMove}
-              />
+              >
+                <ChessboardView
+                  fen={displayFen}
+                  orientation={playerColor === 'w' ? 'white' : 'black'}
+                  boardTheme="sage"
+                  pieceSet="classic"
+                  showCoordinates
+                  interactive={matchStarted && !matchPaused && gameActive && !analysis}
+                  selectedSquare={selectedSquare}
+                  legalTargets={legalTargets}
+                  lastMove={
+                    reviewedMove
+                      ? { from: reviewedMove.from, to: reviewedMove.to }
+                      : lastMove
+                  }
+                  arrows={displayArrows}
+                  onSquareClick={handleSquareClick}
+                  onPieceDrop={tryPlayerMove}
+                />
+              </div>
+
+              {!matchStarted && !gameResult && (
+                <div className="absolute inset-0 z-10 flex flex-col items-center justify-center rounded-xl bg-[#0B1626]/45 p-4 text-center backdrop-blur-[2px]">
+                  <div className="rounded-2xl border border-[#C59B43]/50 bg-[#122033]/95 px-6 py-5 shadow-2xl space-y-3 max-w-xs">
+                    <div className="text-xs font-semibold uppercase tracking-widest text-[#D4AF61]">
+                      {isAr ? selectedBot.nameAr : selectedBot.nameEn} · {selectedBot.elo} Elo
+                    </div>
+                    <p className="text-xs text-[#CBD3DC]">
+                      {isAr
+                        ? `اللون: ${playerColor === 'w' ? 'الأبيض' : 'الأسود'} · المؤقت: ${timeMinutes} د`
+                        : `Playing ${playerColor === 'w' ? 'White' : 'Black'} · ${timeMinutes} min clock`}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleBeginMatch}
+                      className="chessium-interactive inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#C59B43] px-5 py-2.5 text-sm font-bold text-[#0B1626] shadow-lg hover:bg-[#D4AF61]"
+                    >
+                      <Play className="h-4 w-4 fill-current" />
+                      <span>{isAr ? 'ابدأ اللعب' : 'Start Playing'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Player Clock & Time Control Selector */}
@@ -530,21 +584,40 @@ export function PlayAiWorkspace({
                 </button>
               </div>
 
-              {gameActive && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    finishGame(
-                      'loss',
-                      isAr ? 'استسلام' : 'Resigned',
-                      pgn
-                    )
-                  }
-                  className="inline-flex items-center gap-1 rounded-lg border border-red-300 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-500/10"
-                >
-                  <Flag className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'استسلام' : 'Resign'}</span>
-                </button>
+              {matchStarted && gameActive && (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMatchPaused((p) => !p)}
+                    className="inline-flex items-center gap-1 rounded-lg border studio-border studio-surface px-3 py-1.5 text-xs font-medium hover:border-[#C59B43]"
+                  >
+                    {matchPaused ? (
+                      <>
+                        <Play className="h-3.5 w-3.5 text-[#355E4B]" />
+                        <span>{isAr ? 'استئناف' : 'Resume'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="h-3.5 w-3.5 text-[#C59B43]" />
+                        <span>{isAr ? 'إيقاف مؤقت' : 'Pause'}</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      finishGame(
+                        'loss',
+                        isAr ? 'استسلام' : 'Resigned',
+                        pgn
+                      )
+                    }
+                    className="inline-flex items-center gap-1 rounded-lg border border-red-300 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-500/10"
+                  >
+                    <Flag className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'استسلام' : 'Resign'}</span>
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -578,16 +651,50 @@ export function PlayAiWorkspace({
                 </div>
 
                 {pgn && !analysis && (
-                  <button
-                    type="button"
-                    onClick={handleRunAnalysis}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#355E4B] px-4 py-2 text-xs font-semibold text-white hover:opacity-95"
-                  >
-                    <BarChart3 className="h-4 w-4" />
-                    <span>
-                      {isAr ? 'تحليل المباراة الكامل' : 'Game Review & Analysis'}
-                    </span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleRunAnalysis()}
+                      disabled={analyzing}
+                      className="chessium-interactive inline-flex items-center gap-1.5 rounded-xl bg-[#355E4B] px-4 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                    >
+                      <BarChart3 className="h-4 w-4" />
+                      <span>
+                        {analyzing
+                          ? isAr
+                            ? `جارٍ التحليل (${analysisProgress}%)…`
+                            : `Analyzing (${analysisProgress}%)…`
+                          : isAr
+                            ? 'تحليل المباراة الكامل'
+                            : 'Game Review & Analysis'}
+                      </span>
+                    </button>
+                    {analyzing && (
+                      <button
+                        type="button"
+                        onClick={handleCancelAnalysis}
+                        className="inline-flex items-center gap-1 rounded-xl border studio-border px-3 py-2 text-xs font-medium hover:border-[#B84A39] text-[#B84A39]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        <span>{isAr ? 'إلغاء' : 'Cancel'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+                {analyzing && (
+                  <div className="mt-2 space-y-1">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/10">
+                      <div
+                        className="h-full rounded-full bg-[#C59B43] transition-all duration-150"
+                        style={{ width: `${analysisProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+                {analysisError && (
+                  <p role="alert" className="mt-2 text-xs text-[#B84A39]">
+                    {analysisError}
+                  </p>
                 )}
               </div>
             </div>
@@ -663,45 +770,96 @@ export function PlayAiWorkspace({
 
               {/* Selected Move Inspector */}
               {reviewedMove && (
-                <div className="rounded-xl studio-surface-muted border studio-border p-3 flex items-center justify-between text-xs">
-                  <div>
-                    <span className="font-mono font-bold me-2">
-                      {Math.floor(reviewedMove.ply / 2) + 1}
-                      {reviewedMove.color === 'w' ? '.' : '...'} {reviewedMove.san}
-                    </span>
-                    <span
-                      className="rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
-                      style={{
-                        backgroundColor:
-                          CLASS_BADGE[reviewedMove.classification].color,
-                      }}
-                    >
-                      {CLASS_BADGE[reviewedMove.classification].symbol}{' '}
-                      {isAr
-                        ? CLASS_BADGE[reviewedMove.classification].labelAr
-                        : CLASS_BADGE[reviewedMove.classification].labelEn}
-                    </span>
+                <div className="rounded-xl studio-surface-muted border studio-border p-3 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <span className="font-mono font-bold me-2">
+                        {Math.floor(reviewedMove.ply / 2) + 1}
+                        {reviewedMove.color === 'w' ? '.' : '...'} {reviewedMove.san}
+                      </span>
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
+                        style={{
+                          backgroundColor:
+                            CLASS_BADGE[reviewedMove.classification].color,
+                        }}
+                      >
+                        {CLASS_BADGE[reviewedMove.classification].symbol}{' '}
+                        {isAr
+                          ? CLASS_BADGE[reviewedMove.classification].labelAr
+                          : CLASS_BADGE[reviewedMove.classification].labelEn}
+                      </span>
+                    </div>
+                    <div className="studio-text-muted">
+                      {isAr ? 'الأفضل:' : 'Best:'}{' '}
+                      <span className="font-mono font-semibold text-[#355E4B]">
+                        {reviewedMove.bestMoveSan}
+                      </span>
+                    </div>
                   </div>
-                  <div className="studio-text-muted">
-                    {isAr ? 'الأفضل:' : 'Best:'}{' '}
-                    <span className="font-mono font-semibold text-[#355E4B]">
-                      {reviewedMove.bestMoveSan}
-                    </span>
-                  </div>
+                  <p className="text-[11px] leading-relaxed studio-text-muted">
+                    {isAr ? reviewedMove.explanationAr : reviewedMove.explanationEn}
+                  </p>
                 </div>
               )}
 
-              {/* Clickable Classified Move List */}
-              <div className="max-h-36 overflow-y-auto flex flex-wrap gap-1 font-mono text-xs">
+              {/* Clickable Classified Move List + Navigation Controls */}
+              <div className="flex items-center justify-between gap-2 border-t studio-border pt-3">
+                <span className="text-[11px] font-medium studio-text-muted">
+                  {isAr ? 'التنقل بين النقلات' : 'Move Navigation'}
+                </span>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setReviewPly(0)}
+                    disabled={reviewPly <= 0}
+                    aria-label={isAr ? 'النقلة الأولى' : 'First move'}
+                    className="rounded-lg border studio-border p-1.5 hover:border-[#C59B43] disabled:opacity-40"
+                  >
+                    <ChevronsLeft className={`h-3.5 w-3.5 ${isAr ? 'rotate-180' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReviewPly((p) => Math.max(0, p - 1))}
+                    disabled={reviewPly <= 0}
+                    aria-label={isAr ? 'النقلة السابقة' : 'Previous move'}
+                    className="rounded-lg border studio-border p-1.5 hover:border-[#C59B43] disabled:opacity-40"
+                  >
+                    <ChevronLeft className={`h-3.5 w-3.5 ${isAr ? 'rotate-180' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setReviewPly((p) => Math.min(analysis.moves.length - 1, p + 1))
+                    }
+                    disabled={reviewPly >= analysis.moves.length - 1}
+                    aria-label={isAr ? 'النقلة التالية' : 'Next move'}
+                    className="rounded-lg border studio-border p-1.5 hover:border-[#C59B43] disabled:opacity-40"
+                  >
+                    <ChevronRight className={`h-3.5 w-3.5 ${isAr ? 'rotate-180' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReviewPly(analysis.moves.length - 1)}
+                    disabled={reviewPly >= analysis.moves.length - 1}
+                    aria-label={isAr ? 'النقلة الأخيرة' : 'Last move'}
+                    className="rounded-lg border studio-border p-1.5 hover:border-[#C59B43] disabled:opacity-40"
+                  >
+                    <ChevronsRight className={`h-3.5 w-3.5 ${isAr ? 'rotate-180' : ''}`} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-h-40 overflow-y-auto flex flex-wrap gap-1.5 font-mono text-xs">
                 {analysis.moves.map((m, idx) => (
                   <button
                     key={idx}
                     type="button"
                     onClick={() => setReviewPly(idx)}
-                    className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 ${
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 transition-colors ${
                       reviewPly === idx
-                        ? 'bg-[#1C221E] text-white'
-                        : 'hover:bg-black/5'
+                        ? 'bg-[#C59B43] text-[#141815] font-bold shadow-2xs'
+                        : 'studio-surface-muted hover:bg-[#C59B43]/15'
                     }`}
                   >
                     <span>
@@ -710,7 +868,12 @@ export function PlayAiWorkspace({
                     </span>
                     <span
                       className="text-[10px] font-bold"
-                      style={{ color: CLASS_BADGE[m.classification].color }}
+                      style={{
+                        color:
+                          reviewPly === idx
+                            ? '#141815'
+                            : CLASS_BADGE[m.classification].color,
+                      }}
                     >
                       {CLASS_BADGE[m.classification].symbol}
                     </span>
@@ -759,77 +922,21 @@ export function PlayAiWorkspace({
               })}
             </div>
           </div>
-
-          {/* AI Training Lab */}
-          <div className="rounded-2xl border studio-border studio-surface p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 font-serif text-lg font-semibold">
-                <Brain className="h-4 w-4 text-[#355E4B]" />
-                <span>{isAr ? 'تدريب الذكاء الاصطناعي' : 'AI Training Center'}</span>
-              </div>
-              <span className="rounded-full bg-[#355E4B]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#355E4B]">
-                {aiTraining.positionsLearned}{' '}
-                {isAr ? 'موقف متعلم' : 'positions learned'}
-              </span>
-            </div>
-
-            <p className="text-xs studio-text-muted">
-              {isAr
-                ? 'درّب البوت من خلال مباريات اللعب الذاتي، ومبارياتك السابقة، وفيديوهات ودروس الشطرنج المحفوظة.'
-                : 'Train the AI opening repertoire through self-play sparring, your played games, and saved chess video lectures / PGNs.'}
-            </p>
-
-            <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
-              <div className="rounded-lg studio-surface-muted border studio-border p-2">
-                <div className="font-bold text-sm">{aiTraining.selfPlayGames}</div>
-                <div className="studio-text-muted">{isAr ? 'لعب ذاتي' : 'Self-Play'}</div>
-              </div>
-              <div className="rounded-lg studio-surface-muted border studio-border p-2">
-                <div className="font-bold text-sm">{aiTraining.userGamesTrained}</div>
-                <div className="studio-text-muted">{isAr ? 'مبارياتك' : 'Your Games'}</div>
-              </div>
-              <div className="rounded-lg studio-surface-muted border studio-border p-2">
-                <div className="font-bold text-sm">{aiTraining.videoGamesTrained}</div>
-                <div className="studio-text-muted">{isAr ? 'فيديو وكتب' : 'Video & PGNs'}</div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                type="button"
-                disabled={isTrainingBusy}
-                onClick={() => handleTrainSelfPlay(5)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1C221E] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
-              >
-                <Play className="h-3.5 w-3.5 text-[#D4AF61]" />
-                <span>
-                  {isTrainingBusy
-                    ? isAr
-                      ? 'جاري التدريب…'
-                      : 'Training…'
-                    : isAr
-                      ? 'تدريب 5 مباريات ذاتية'
-                      : 'Train 5 Self-Play Games'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isTrainingBusy}
-                onClick={handleTrainFromVideosAndLibrary}
-                className="inline-flex items-center gap-1.5 rounded-lg border studio-border studio-surface px-3.5 py-2 text-xs font-semibold hover:border-[#C59B43] disabled:opacity-50"
-              >
-                <Video className="h-3.5 w-3.5 text-[#355E4B]" />
-                <span>
-                  {isAr
-                    ? 'تدريب من الفيديوهات والمكتبة'
-                    : 'Train from Videos & Library'}
-                </span>
-              </button>
-            </div>
-          </div>
         </div>
       </div>
+      <PromotionModal
+        locale={locale}
+        pending={pendingPromotion}
+        onSelect={(piece) => {
+          if (pendingPromotion) {
+            executePlayerMove(pendingPromotion.from, pendingPromotion.to, piece);
+          }
+        }}
+        onCancel={() => {
+          setPendingPromotion(null);
+          setSelectedSquare(null);
+        }}
+      />
     </main>
   );
 }

@@ -93,7 +93,7 @@ export function ThemeEditorModal({
   };
 
   return (
-    <div className="chessium-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs">
+    <div className="chessium-modal-overlay fixed inset-0 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs">
       <div className="chessium-modal-panel max-h-[calc(100dvh-1.5rem)] w-full max-w-3xl overflow-y-auto rounded-2xl border studio-surface shadow-2xl">
         <div className="flex items-center justify-between border-b studio-border px-6 py-4">
           <div className="flex items-center gap-2.5">

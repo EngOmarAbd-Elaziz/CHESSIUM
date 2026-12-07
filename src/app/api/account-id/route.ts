@@ -1,4 +1,7 @@
 import { NextResponse } from 'next/server';
+import { sendChessiumEmail } from '@/lib/email/send-email';
+import { validateSmtpConfig } from '@/lib/email/smtp';
+import { buildAccountIdEmail } from '@/lib/email/templates/account-id';
 import { getAuthenticatedSupabase } from '@/lib/supabase/require-user';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
 
@@ -24,9 +27,8 @@ export async function POST() {
   if (!auth.user.email_confirmed_at) {
     return NextResponse.json({ error: 'Verify your registered email before requesting the Account ID.' }, { status: 403 });
   }
-  const resendKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM;
-  if (!resendKey || !from) {
+  const smtpCheck = validateSmtpConfig();
+  if (!smtpCheck.ok) {
     return NextResponse.json({ error: 'Account ID email delivery is not configured yet.' }, { status: 503 });
   }
 
@@ -46,23 +48,14 @@ export async function POST() {
     return NextResponse.json({ error: 'Your Account ID was already sent recently.', nextAvailableAt }, { status: 429 });
   }
 
-  let delivered = false;
-  try {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from,
-        to: [reservation.account_email],
-        subject: 'Your CHESSIUM Account ID',
-        text: `Your CHESSIUM Account ID is: ${reservation.account_id}`,
-        html: `<p>Your CHESSIUM Account ID is:</p><p><strong>${reservation.account_id}</strong></p>`,
-      }),
-    });
-    delivered = response.ok;
-  } catch {
-    delivered = false;
-  }
+  const rendered = buildAccountIdEmail({ accountId: reservation.account_id as string });
+  const result = await sendChessiumEmail({
+    to: reservation.account_email as string,
+    subject: rendered.subject,
+    text: rendered.text,
+    html: rendered.html,
+  });
+  const delivered = result.ok;
 
   const { data: savedAt, error: finishError } = await admin.rpc(
     'chessium_finish_account_id_email',

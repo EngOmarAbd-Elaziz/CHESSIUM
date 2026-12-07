@@ -36,7 +36,7 @@ Keep `prisma/schema.prisma` synchronized with the SQL. These are manually applie
 - Create the initial Auth user through Supabase Dashboard → Authentication → Users using the owner email and a password entered there. Do not add the password to a file or SQL.
 - Find that user's Auth UUID, verify the email, then assign the trusted role from SQL Editor: `UPDATE public."User" SET "role" = 'owner' WHERE "authUserId" = '<verified-auth-user-uuid>';` Check exactly one row was updated.
 - Add the application's callback URL (`/auth/callback`) to Supabase Auth's allowed redirect URLs and configure the project's Site URL.
-- Set server-only `RESEND_API_KEY` and `EMAIL_FROM` if AccountID email delivery is needed. The cooldown is committed only after the provider accepts the email.
+- Set server-only `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and `EMAIL_FROM` if AccountID and security OTP email delivery is needed. The cooldown is committed only after Gmail SMTP accepts the email.
 - Auth confirmation, invite, magic-link, recovery, email-change, and reauthentication templates are in `templates/`. Supabase hosted projects do not load these files automatically; apply them in Authentication → Email Templates using the template names and subjects in `templates/README.md`.
 - Supabase Auth SMTP is configured in the Dashboard according to the supplied setup status. This repository cannot read the saved SMTP sender name or sender address; confirm they show the CHESSIUM sender name and the dedicated CHESSIUM Gmail address.
 - Review Storage policies for differently named permissive policies. Confirm the `personal-assets` bucket is private and test that each user path starts with their Auth UUID.

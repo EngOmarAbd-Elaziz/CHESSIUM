@@ -1,6 +1,6 @@
 # CHESSIUM — Complete Project Documentation
 
-**CHESSIUM** (originally initialized as *Chess Book Studio*) is a bilingual (**English LTR & Arabic RTL**) chess learning, authoring, analysis, and training web application built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Tailwind CSS v4**, and **`chess.js`**.
+**CHESSIUM** (originally initialized as *Chess Book Studio*) is a bilingual (**English LTR & Arabic RTL**) chess learning, authoring, analysis, and training web application built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Tailwind CSS v4**, **`chess.js`**, and **Supabase** (Auth, PostgreSQL, and Storage).
 
 ---
 
@@ -8,11 +8,13 @@
 
 | Layer | Technology | Purpose |
 | --- | --- | --- |
-| **Framework** | Next.js `16.5.0` (App Router + Turbopack) | Application shell, routing, static optimization |
-| **UI & State** | React `19.3.1`, TypeScript `5`, Tailwind CSS `v4.3.3` | Modular components, CSS-variable theming, responsive UI |
+| **Framework** | Next.js `16.5.0` (App Router + Turbopack) | Application shell, API routes, cookie session proxy (`src/proxy.ts`) |
+| **UI & State** | React `19.3.1`, TypeScript `5`, Tailwind CSS `v4.3.3` | Modular components, CSS-variable theming, responsive & print UI |
+| **Auth, DB & Storage** | `@supabase/ssr` `^0.12.7`, `@supabase/supabase-js` `^2.120.0` | Email/password & Google OAuth, TOTP MFA, RLS PostgreSQL, `avatars` & `personal-assets` buckets |
 | **Chess Rules** | `chess.js` `^1.4.0` | Legal move validation, FEN/PGN parsing, game state |
 | **Icons** | `lucide-react` `^1.88.0` | Editorial and UI iconography |
-| **Database Blueprint** | Prisma (`prisma/schema.prisma`) | Multi-user PostgreSQL schema blueprint |
+| **Database Schema** | `supabase/migrations/` (`0001`–`0004`) + `prisma/schema.prisma` | Manually managed SQL migrations & RLS (Prisma is a blueprint only, not installed) |
+| **Testing** | Node.js built-in test runner (`tests/chessium.test.ts`) | Unit tests for bots, Elo, game review, AI gateway, FEN/SVG, templates, directory |
 | **PWA** | `public/manifest.webmanifest`, `public/icons/chessium-icon.svg` | Installable web app metadata & icon |
 
 ---
@@ -20,37 +22,63 @@
 ## 2. Project Directory Structure
 
 ```text
-/home/flyingfox/ChessLib/
-├── CHESSIUM-BRAND/
-│   └── 01-Concept-Exploration/       # 12 abstract SVG logo concepts (01–12)
+/home/flyingfox/CHESSIUM/
+├── .env.example                      # Environment variable template (Supabase, Gmail SMTP, AI keys)
+├── CHESSIUM_EXTERNAL_SETUP_GUIDE.md  # External services, env vars & pre-deployment checklist
+├── CHESSIUM_REMAINING_WORK.md        # Current repository status & remaining manual actions
 ├── docs/
-│   └── CHESSIUM_PROGRESS.md          # Technical audit, milestone tracker & open decisions
+│   └── CHESSIUM_PROGRESS.md          # Technical audit, phase status & owner action items
 ├── prisma/
 │   └── schema.prisma                 # PostgreSQL + Prisma multi-user schema blueprint
 ├── public/
-│   ├── manifest.webmanifest          # PWA manifest
-│   └── icons/chessium-icon.svg       # App icon SVG
+│   ├── assets/
+│   │   ├── brand/chessium/           # Brand SVG/PNG logos, app-icons, symbols & variations
+│   │   └── founder/omar-abdelaziz.jpg
+│   ├── icons/chessium-icon.svg       # App icon SVG
+│   └── manifest.webmanifest          # PWA manifest
 ├── src/
+│   ├── proxy.ts                      # Next.js 16 session refresh proxy via @supabase/ssr
 │   ├── app/
+│   │   ├── api/
+│   │   │   ├── account-id/route.ts   # Server-only AccountID email delivery (30-day cooldown + Gmail SMTP)
+│   │   │   ├── ai/chat/route.ts      # Personal AI Gateway (Cloudflare Workers AI + Gemini API)
+│   │   │   ├── audio/route.ts        # Private `personal-assets` audio upload, signed URLs & deletion
+│   │   │   └── avatar/route.ts       # Public `avatars` JPEG upload & previous-file cleanup
+│   │   ├── auth/callback/route.ts    # PKCE OAuth & email confirmation callback
+│   │   ├── login/page.tsx            # Sign-in, signup & Google OAuth page
+│   │   ├── update-password/page.tsx  # Password recovery update page
 │   │   ├── globals.css               # Theme CSS variables, input theming & @media print A4 rules
-│   │   ├── layout.tsx                # RootLayout with OverlayProvider & PWA manifest
+│   │   ├── layout.tsx                # RootLayout with AuthProvider, OverlayProvider & PWA manifest
 │   │   └── page.tsx                  # Entry route rendering ChessBookStudioApp
 │   ├── components/
-│   │   ├── chess/                    # Chessboard, Chess Lab, Play A Match & Play vs Bots
+│   │   ├── auth/                     # AuthProvider, LoginRequiredDialog
+│   │   ├── chess/                    # Chessboard, Chess Lab, Play A Match, 7 Bots & Personal AI
 │   │   ├── editor/                   # A4 Book Editor, Canvas, Inspector, Print PDF
-│   │   ├── studio/                   # Library, Learning, Resources, Templates, Themes, Backups
-│   │   └── ui/OverlayProvider.tsx    # Centralized modal scroll-lock & Escape stack manager
+│   │   ├── studio/                   # Homepage, Library, Learning, Resources, Community, Profile, Mailbox, Admin, Security
+│   │   └── ui/                       # OverlayProvider, Skeleton
 │   ├── lib/
+│   │   ├── auth/redirect.ts          # Safe internal redirect helpers
+│   │   ├── supabase/                 # browser.ts, server.ts, admin.ts, require-user.ts
+│   │   ├── aiGateway.ts              # AI model registry (5 Cloudflare chat models, embeddinggemma-2 768d, Gemini)
 │   │   ├── chessAi.ts                # 7 preserved Elo bots, Minimax/Alpha-Beta & Game Review
+│   │   ├── chessChannels.ts          # 100 curated chess channels directory
 │   │   ├── chessLibraryData.ts       # Openings, Middlegames, Endgames & Master Games data
 │   │   ├── chessThemes.ts            # Board themes, FEN/PGN helpers & SVG diagram generator
+│   │   ├── documentExchange.ts       # Document export/import helpers
 │   │   ├── i18n.ts                   # English (LTR) & Arabic (RTL) UI dictionary
+│   │   ├── learningCourses.ts        # Structured learning courses & book links
 │   │   ├── seedData.ts               # Example book & starter book templates
 │   │   ├── storage.ts                # localStorage persistence, recovery drafts & JSON backup
 │   │   ├── templatesCatalog.ts       # 14 A4 page templates builder
 │   │   └── themes.ts                 # 5 built-in theme presets & CSS variable applier
 │   └── types/
 │       └── studio.ts                 # Core TypeScript interfaces (Book, Page, PageElement, etc.)
+├── supabase/
+│   ├── migrations/                   # 0001_initial_prisma_schema.sql .. 0004_profile_avatars.sql
+│   ├── templates/                    # 6 bilingual HTML Auth email templates + README.md
+│   └── README.md                     # Migration order, RLS/MFA security notes & Dashboard checklist
+├── tests/
+│   └── chessium.test.ts              # 7 unit tests covering core chess, AI, template & directory logic
 └── package.json
 ```
 
@@ -58,64 +86,55 @@
 
 ## 3. Core Implemented Modules
 
-### A. App Shell, Navigation & Theming
-- **Main Orchestrator**: `src/components/studio/ChessBookStudioApp.tsx` manages active sections, book editing state, theme presets, locale switching (`en` / `ar`), and modals.
-- **Sticky Bottom App Navigation**: `StudioBottomNav` in `src/components/studio/StudioHeader.tsx` provides persistent access to **My Library**, **Chess Lab**, **Play A Match**, **Resources**, **Learning**, and **Templates**.
+### A. App Shell, Homepage, Navigation & Theming
+- **Main Orchestrator**: `src/components/studio/ChessBookStudioApp.tsx` manages URL-synchronized sections (`?section=...` with `home` default and `popstate` support), book editing state, theme presets, locale switching (`en` / `ar`), and modals.
+- **Homepage & Brand Identity**: `src/components/studio/Homepage.tsx` & `WelcomeScreen.tsx` present the CHESSIUM brand (assets in `public/assets/brand/chessium/`), capabilities overview, and founder section.
+- **Sticky Bottom App Navigation**: `StudioBottomNav` in `src/components/studio/StudioHeader.tsx` provides persistent access to **My Library**, **Chess Lab**, **Play A Match**, **Resources**, **Learning**, and **Templates**, while top-nav actions open **Profile**, **Mailbox**, and **Admin**.
 - **Theme System & Customizer**: `src/lib/themes.ts` + `src/components/studio/ThemeEditorModal.tsx` provide 5 built-in presets (*Warm Ivory Paper*, *Midnight Charcoal*, *Royal Parchment*, *Oxford Forest*, *Obsidian Slate*) plus a live color editor to save, update, and delete custom theme presets.
 - **Global Overlay Lock**: `src/components/ui/OverlayProvider.tsx` locks background scrolling, preserves/restores scroll position, and handles `Escape` on the top-most blocking modal.
 
-### B. Personal Chess Book (A4 Editor)
+### B. Authentication, Security & Supabase Storage
+- **Auth Flows**: `src/components/auth/AuthProvider.tsx`, `src/app/login/page.tsx`, `src/app/auth/callback/route.ts`, `src/app/update-password/page.tsx`, and `src/proxy.ts` implement email/password signup & sign-in, Google OAuth, PKCE/email confirmation callbacks, password recovery, email change, and TOTP MFA (`AAL2` enforcement for enrolled users).
+- **Security Settings & AccountID**: `src/components/studio/SecuritySettings.tsx`, `SecuritySettingsDialogs.tsx`, and `src/app/api/account-id/route.ts` manage TOTP enrollment/removal and server-only AccountID email delivery (30-day cooldown via SQL RPC + Gmail SMTP).
+- **Media Storage**:
+  - `src/app/api/avatar/route.ts` & `ProfileImageEditorModal.tsx`: cropped JPEG upload to public `avatars` bucket with `User.avatarStoragePath` update before deleting the previous owned file.
+  - `src/app/api/audio/route.ts` & `PersonalAudioPlayer.tsx`: private upload, signed playback URLs, replacement, and deletion in `personal-assets`.
+
+### C. Personal Chess Book (A4 Editor)
 - **Library Dashboard**: `src/components/studio/LibraryDashboard.tsx` & `CreateBookModal.tsx` support creating, searching, sorting, renaming, duplicating, archiving, and deleting books. Seeded with *"The Complete Journey Through Chess"* (6 pages).
 - **A4 Page Canvas**: `src/components/editor/BookEditor.tsx` & `A4Canvas.tsx` render exact A4 portrait (`794 × 1123 px`) and landscape (`1123 × 794 px`) pages with drag-and-drop, 8-handle resize, rotation, snap guides, grid, margins, undo/redo, debounced autosave, and crash recovery drafts.
-- **Editable Elements**:
-  - **Text Blocks & Headings** (inline double-click editing, font, size, color, box fill, borders, LTR/RTL/Auto direction)
-  - **Images** (local upload, object-fit, crop zoom & X/Y pan, radius, border)
-  - **Shapes** (Rectangle, Circle, Line, Arrow, Gold Divider)
-  - **Tables** (inline cell editing, add/remove rows & columns, header styling)
-  - **Interactive Chessboards** (`ChessboardElement`, double-click to edit in `ChessboardEditorModal.tsx`, or drop pieces directly onto board cells)
-  - **Standalone Chess Pieces** (`ChessPieceElement`, draggable from the toolbar's 12-piece palette onto any page location or board cell)
-- **Inspector Panel**: `src/components/editor/InspectorPanel.tsx` provides full Element controls (layering, alignment, lock, typography, image crop, table colors, chessboard properties) and Page setup (orientation, paper color, margins, header, footer, page numbers).
-- **14 A4 Page Templates**: `src/lib/templatesCatalog.ts` & `src/components/studio/TemplatesGallery.tsx` (*Chapter Cover*, *Historical Timeline*, *Chess History Article*, *Chess Piece Explanation*, *Opening Theory*, *Annotated Chess Game*, *Chessboard Exercise*, *Empty Worksheet*, *Notation Table*, *Comparison Table*, *Player Biography*, *Tournament Documentation*, *Notes Page*, *References*).
-- **A4 PDF Export**: `src/components/editor/PrintExportModal.tsx` uses `@media print` (`@page { size: A4; margin: 0; }`) to print or save exact A4 pages, ranges, or entire books as vector PDFs.
+- **Editable Elements**: Text Blocks & Headings, Images (upload, crop zoom/pan, borders), Shapes (Rectangle, Circle, Line, Arrow, Gold Divider), Tables, Interactive Chessboards (`ChessboardElement`), and Standalone Chess Pieces (`ChessPieceElement`).
+- **Inspector, Templates & PDF Export**: `InspectorPanel.tsx`, 14 A4 templates (`src/lib/templatesCatalog.ts`), and `PrintExportModal.tsx` (`@media print`, `@page { size: A4; margin: 0; }`).
 
-### C. Interactive Chessboard & Chess Lab
-- **Reusable Board**: `src/components/chess/ChessboardView.tsx` & `ChessPieceSvg.tsx` render Staunton-style SVG pieces with `dir="ltr"` grid locking (so `a–h` files never invert in Arabic RTL), legal move indicators, last-move highlights, full-cell square highlights, circles, and SVG arrows.
-- **Unified Mouse & Keyboard Shortcuts**: `src/components/chess/ChessboardStudio.tsx` combines moving pieces, drawing arrows (`Right-drag` or `Shift + Drag`), highlighting squares (`Right-click`), circling (`Alt + Click`), and keyboard navigation (`◀`/`▶`, `Home`/`End`, `F` flip, `C` clear marks, `1–4` colors), plus FEN/PGN import/export and SVG/PNG diagram download.
-- **Chess Lab**: `src/components/chess/ChessLabWorkspace.tsx` & `src/lib/chessLibraryData.ts` provide categorized **Openings**, **Middlegames**, **Endgames**, and **Master Games**, alongside 12 **Saved Chess Positions** that can be inserted directly into any book page.
+### D. Interactive Chessboard, Chess Lab & Personal AI
+- **Reusable Board & Chess Lab**: `ChessboardView.tsx`, `ChessboardStudio.tsx`, `ChessPieceSvg.tsx`, and `ChessLabWorkspace.tsx` provide `dir="ltr"` board locking, arrows/circles/highlights, FEN/PGN import/export, SVG/PNG download, and categorized Openings, Middlegames, Endgames, Master Games, and 12 Saved Positions.
+- **Play A Match & 7 Preserved Bots (`src/lib/chessAi.ts`)**:
+  - **Mariam** (`400`), **Nijar / نيجار** (`800`), **Ahmed** (`1200`), **Omar** (`1500`), **Ali** (`1800`), **Alaa / الاء** (`2100`), **Layla** (`2400`) Elo bots with Minimax + Alpha-Beta pruning, time controls (`3–60` min), live Elo (`K=32`), and post-game move classification (`!!`, `★`, `!`, `✓`, `?!`, `?`, `??`).
+- **Personal Chess AI (`PersonalAiWorkspace.tsx`, `src/lib/aiGateway.ts`, `src/app/api/ai/chat/route.ts`)**: Chat, Coach, Analyst, and Play modes with server-side Cloudflare Workers AI + Gemini orchestration and opt-in post-game analysis.
 
-### D. Play A Match & Preserved 7 Chess Bots
-- **Play A Match Hub**: `src/components/chess/PlayAMatchWorkspace.tsx` separates:
-  1. **With Bots** → opens `PlayAiWorkspace.tsx`
-  2. **With Personal AI** → dedicated entry point for the upcoming Personal Chess AI (Milestones 7–8)
-  3. **With a Friend** → external launcher for Chess.com and Lichess (no internal multiplayer)
-- **7 Preserved Bots (`src/lib/chessAi.ts`)**:
-  - **Mariam** (`400` Elo), **Nijar / نيجار** (`800` Elo), **Ahmed** (`1200` Elo), **Omar** (`1500` Elo), **Ali** (`1800` Elo), **Alaa / الاء** (`2100` Elo), **Layla** (`2400` Elo).
-  - Powered by `chess.js`, Minimax + Alpha-Beta pruning, material + positional `CENTER_BONUS` evaluation, calibrated noise/blunder rates, and a pre-trained opening book.
-- **Time Controls & Post-Game Review**: Supports `3, 5, 10, 15, 20, 30, 45, 60` minute clocks with timeout detection, live Elo updates (`K=32`), self-play/video opening-book training, and Chess.com-style post-game move classification (`!!`, `★`, `!`, `✓`, `?!`, `?`, `??`) with White/Black accuracy percentages.
-
-### E. Learning Hub, Resources & Backup
-- **Learning Progress**: `src/components/studio/LearningProgress.tsx` tracks curriculum mastery statistics across 5 sections and 15 lessons, with revision flags, personal notes, and visual cards for linked books, articles, and YouTube videos.
-- **Resources Library**: `src/components/studio/ResourcesLibrary.tsx` manages books, videos, articles, and local files organized into 5 collections, with one-click citation insertion into books.
-- **Backup & Restore**: `src/components/studio/BackupSettingsModal.tsx` & `src/lib/storage.ts` export and restore the entire studio state as a portable `.json` archive.
+### E. Learning Hub, Resources, Community, Profile, Mailbox & Admin
+- **Learning & Resources**: `LearningProgress.tsx`, `learningCourses.ts`, `ResourcesLibrary.tsx`, and `chessChannels.ts` (100 curated chess channels) manage courses, citations, and local backups (`BackupSettingsModal.tsx`).
+- **Profile, Community, Mailbox & Admin (Local-State)**: `ProfileWorkspace.tsx`, `PublicProfilePage.tsx`, `CommunityWorkspace.tsx`, `MailboxWorkspace.tsx`, and `AdminWorkspace.tsx` implement profile editing, visitor preview, moderation queue, quota UI, and notifications in browser `localStorage` (not yet synced to PostgreSQL).
 
 ---
 
-## 4. Planned Roadmap (CHESSIUM Expansion)
+## 4. Remaining Work & Roadmap
 
-Detailed milestone tracking and open architectural decisions are maintained in [docs/CHESSIUM_PROGRESS.md](file:///home/flyingfox/ChessLib/docs/CHESSIUM_PROGRESS.md):
-- **Milestone 2**: Finalize CHESSIUM brand logo & visual identity from the 12 concepts in `CHESSIUM-BRAND/01-Concept-Exploration/`.
-- **Milestone 3**: PostgreSQL database setup, Argon2id authentication, Google OAuth, mandatory profile completion, Email verification, public `UserID` vs private `AccountID`, and TOTP 2FA.
-- **Milestones 4–5**: Official Learning Center (Admin-only publish), Community Resource Moderation Queue, Public Profiles, Friends/Following, and Mailbox Notifications.
-- **Milestones 7–8**: Server-side AI Gateway (free-tier LLM routing), Personal Chess AI modes (Chat, Play, Coach, Analyst, Research), and Python/PyTorch neural chess model training (RTX 3050 6 GB VRAM).
-- **Milestones 9–10**: Personal Storage Quotas, Admin/Moderation console, Security & Integration test suite.
+Detailed status is tracked in [docs/CHESSIUM_PROGRESS.md](file:///home/flyingfox/CHESSIUM/docs/CHESSIUM_PROGRESS.md), [CHESSIUM_EXTERNAL_SETUP_GUIDE.md](file:///home/flyingfox/CHESSIUM/CHESSIUM_EXTERNAL_SETUP_GUIDE.md), and [CHESSIUM_REMAINING_WORK.md](file:///home/flyingfox/CHESSIUM/CHESSIUM_REMAINING_WORK.md):
+
+1. **Supabase Dashboard & Live Verification**: Apply `supabase/migrations/0004_profile_avatars.sql`, paste the 6 templates from `supabase/templates/`, configure Auth Redirect URLs & Site URL, confirm SMTP sender details, and manually test all live Auth/MFA/Storage flows.
+2. **Optional / Postponed Integrations**: Add `SMTP_*` + `EMAIL_FROM` for Gmail SMTP transactional emails; add AI provider keys (`CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_AI_TOKEN`, `GEMINI_API_KEY`) when enabling live Personal AI; configure Vercel deployment.
+3. **Cloud Persistence**: Migrate books, lessons, community, profile, mailbox, and admin state from browser `localStorage` to PostgreSQL.
 
 ---
 
 ## 5. Running Locally
 
 ```bash
+cp .env.example .env.local   # Fill in Supabase (and optional Gmail SMTP / AI) keys
 npm install
-npm run dev      # Start development server at http://localhost:3000
-npm run lint     # Run ESLint
-npm run build    # Run TypeScript type-check & Next.js production build
+npm run dev                  # Start development server at http://localhost:3000
+npm test                     # Run unit tests (7 tests in tests/chessium.test.ts)
+npm run lint                 # Run ESLint
+npm run build                # Run TypeScript type-check & Next.js production build
 ```

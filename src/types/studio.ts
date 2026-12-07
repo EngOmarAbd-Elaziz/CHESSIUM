@@ -257,6 +257,7 @@ export interface UserProfile {
   personalAiElo?: number;
   createdAt: string;
   friends: string[];
+  showFriendsList?: boolean;
 }
 
 export type PersonalAiMode = 'chat' | 'play' | 'coach' | 'analyst';

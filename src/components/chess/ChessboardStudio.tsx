@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, Square } from 'chess.js';
 import {
   Check,
@@ -13,14 +13,30 @@ import {
   Eraser,
   FlipVertical,
   Keyboard,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
+  Redo2,
   RotateCcw,
   Sparkles,
   Trash2,
+  Undo2,
+  X,
 } from 'lucide-react';
+import {
+  pushHistoryState,
+  redoHistoryState,
+  undoHistoryState,
+} from '@/lib/boardHistory';
 import { ChessPieceSvg } from '@/components/chess/ChessPieceSvg';
 import { ChessboardView } from '@/components/chess/ChessboardView';
+import {
+  isPromotionMove,
+  PendingPromotion,
+  PromotionModal,
+  PromotionPiece,
+} from '@/components/chess/PromotionModal';
 import {
   CHESS_STUDY_LIBRARY,
   ChessStudyCategory,
@@ -110,6 +126,92 @@ export function ChessboardStudio({
   const [isAutoPlaying, setIsAutoPlaying] = useState(false);
   const [studyCat, setStudyCat] = useState<ChessStudyCategory>('openings');
   const [studyNote, setStudyNote] = useState<string>('');
+  const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
+  const [historyPast, setHistoryPast] = useState<ChessboardState[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<ChessboardState[]>([]);
+  const fullscreenRef = useRef<HTMLDivElement>(null);
+
+  const commitBoardChange = useCallback(
+    (nextState: ChessboardState) => {
+      const nextStack = pushHistoryState(
+        { past: historyPast, present: value, future: historyFuture },
+        nextState
+      );
+      setHistoryPast(nextStack.past);
+      setHistoryFuture(nextStack.future);
+      onChange(nextState);
+    },
+    [historyFuture, historyPast, onChange, value]
+  );
+
+  const canUndo = historyPast.length > 0;
+  const canRedo = historyFuture.length > 0;
+
+  const handleUndo = useCallback(() => {
+    if (historyPast.length === 0) return;
+    const nextStack = undoHistoryState({
+      past: historyPast,
+      present: value,
+      future: historyFuture,
+    });
+    setHistoryPast(nextStack.past);
+    setHistoryFuture(nextStack.future);
+    setFenInput(nextStack.present.fen);
+    setPgnInput(nextStack.present.pgn);
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+    onChange(nextStack.present);
+  }, [historyFuture, historyPast, onChange, value]);
+
+  const handleRedo = useCallback(() => {
+    if (historyFuture.length === 0) return;
+    const nextStack = redoHistoryState({
+      past: historyPast,
+      present: value,
+      future: historyFuture,
+    });
+    setHistoryPast(nextStack.past);
+    setHistoryFuture(nextStack.future);
+    setFenInput(nextStack.present.fen);
+    setPgnInput(nextStack.present.pgn);
+    setSelectedSquare(null);
+    setPendingPromotion(null);
+    onChange(nextStack.present);
+  }, [historyFuture, historyPast, onChange, value]);
+
+  const enterFullscreen = useCallback(async () => {
+    setIsFullscreen(true);
+    try {
+      if (fullscreenRef.current && !document.fullscreenElement) {
+        await fullscreenRef.current.requestFullscreen?.();
+      }
+    } catch {
+      // Fallback to CSS fixed fullscreen overlay when Fullscreen API is unavailable
+    }
+  }, []);
+
+  const exitFullscreen = useCallback(async () => {
+    setIsFullscreen(false);
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen?.();
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
   const chessInstance = useMemo(() => {
     const c = new Chess();
@@ -182,8 +284,30 @@ export function ChessboardStudio({
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT')
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
       ) {
+        return;
+      }
+
+      if (e.key === 'Escape' && isFullscreen) {
+        e.preventDefault();
+        void exitFullscreen();
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          handleRedo();
+        } else {
+          handleUndo();
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
         return;
       }
 
@@ -203,15 +327,22 @@ export function ChessboardStudio({
         e.preventDefault();
         setIsAutoPlaying(false);
         jumpToPly(moveHistory.length - 1);
+      } else if (e.key.toLowerCase() === 'f' && e.shiftKey) {
+        e.preventDefault();
+        if (isFullscreen) {
+          void exitFullscreen();
+        } else {
+          void enterFullscreen();
+        }
       } else if (e.key.toLowerCase() === 'f') {
         e.preventDefault();
-        onChange({
+        commitBoardChange({
           ...value,
           orientation: value.orientation === 'white' ? 'black' : 'white',
         });
       } else if (e.key.toLowerCase() === 'c') {
         e.preventDefault();
-        onChange({ ...value, arrows: [], annotations: [] });
+        commitBoardChange({ ...value, arrows: [], annotations: [] });
       } else if (['1', '2', '3', '4'].includes(e.key)) {
         const found = ANNOTATION_COLORS.find((c) => c.key === e.key);
         if (found) setAnnotateColor(found.color);
@@ -220,7 +351,7 @@ export function ChessboardStudio({
 
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [currentPly, jumpToPly, moveHistory.length, onChange, value]);
+  }, [commitBoardChange, currentPly, enterFullscreen, exitFullscreen, handleRedo, handleUndo, isFullscreen, jumpToPly, moveHistory.length, value]);
 
   const toggleSquareAnnotation = (
     square: string,
@@ -237,7 +368,42 @@ export function ChessboardStudio({
           ...value.annotations.filter((a) => a.square !== square),
           { square, type: annType, color: annotateColor },
         ];
-    onChange({ ...value, annotations: nextAnnotations });
+    commitBoardChange({ ...value, annotations: nextAnnotations });
+  };
+
+  const executePlayMove = (
+    from: string,
+    to: string,
+    promotion?: PromotionPiece
+  ) => {
+    try {
+      const c = new Chess(value.fen);
+      if (!promotion && isPromotionMove(c, from, to)) {
+        setPendingPromotion({ from, to, color: c.turn() });
+        return;
+      }
+      const move = c.move({ from, to, promotion: promotion ?? 'q' });
+      if (move) {
+        let nextPgn = c.pgn();
+        try {
+          const pgnGame = new Chess();
+          if (value.pgn) pgnGame.loadPgn(value.pgn);
+          else pgnGame.load(value.fen);
+          pgnGame.move({ from, to, promotion: promotion ?? 'q' });
+          nextPgn = pgnGame.pgn();
+        } catch {
+          // fallback
+        }
+        const nextFen = c.fen();
+        setFenInput(nextFen);
+        setPgnInput(nextPgn);
+        commitBoardChange({ ...value, fen: nextFen, pgn: nextPgn });
+        setSelectedSquare(null);
+        setPendingPromotion(null);
+      }
+    } catch {
+      // illegal move ignored
+    }
   };
 
   const handleSquareClick = (square: string, e?: React.MouseEvent) => {
@@ -251,34 +417,8 @@ export function ChessboardStudio({
 
     if (mode === 'play') {
       if (selectedSquare && legalTargets.includes(square as Square)) {
-        try {
-          const c = new Chess(value.fen);
-          const move = c.move({
-            from: selectedSquare,
-            to: square,
-            promotion: 'q',
-          });
-          if (move) {
-            let nextPgn = c.pgn();
-            try {
-              const pgnGame = new Chess();
-              if (value.pgn) pgnGame.loadPgn(value.pgn);
-              else pgnGame.load(value.fen);
-              pgnGame.move({ from: selectedSquare, to: square, promotion: 'q' });
-              nextPgn = pgnGame.pgn();
-            } catch {
-              // fallback
-            }
-            const nextFen = c.fen();
-            setFenInput(nextFen);
-            setPgnInput(nextPgn);
-            onChange({ ...value, fen: nextFen, pgn: nextPgn });
-            setSelectedSquare(null);
-            return;
-          }
-        } catch {
-          // ignore
-        }
+        executePlayMove(selectedSquare, square);
+        return;
       }
 
       const pieces = parseFenPlacement(value.fen);
@@ -310,7 +450,7 @@ export function ChessboardStudio({
       const nextFen = buildFenFromPlacement(map, turn);
       setFenInput(nextFen);
       setPgnInput('');
-      onChange({ ...value, fen: nextFen, pgn: '' });
+      commitBoardChange({ ...value, fen: nextFen, pgn: '' });
     }
   };
 
@@ -318,29 +458,7 @@ export function ChessboardStudio({
     setError('');
     if (from === to) return;
     if (mode === 'play') {
-      try {
-        const c = new Chess(value.fen);
-        const move = c.move({ from, to, promotion: 'q' });
-        if (move) {
-          let nextPgn = c.pgn();
-          try {
-            const pgnGame = new Chess();
-            if (value.pgn) pgnGame.loadPgn(value.pgn);
-            else pgnGame.load(value.fen);
-            pgnGame.move({ from, to, promotion: 'q' });
-            nextPgn = pgnGame.pgn();
-          } catch {
-            // use c.pgn()
-          }
-          const nextFen = c.fen();
-          setFenInput(nextFen);
-          setPgnInput(nextFen);
-          onChange({ ...value, fen: nextFen, pgn: nextPgn });
-          setSelectedSquare(null);
-        }
-      } catch {
-        // illegal move ignored
-      }
+      executePlayMove(from, to);
       return;
     }
 
@@ -361,7 +479,7 @@ export function ChessboardStudio({
       const turn = (value.fen.split(' ')[1] as 'w' | 'b') || 'w';
       const nextFen = buildFenFromPlacement(map, turn);
       setFenInput(nextFen);
-      onChange({ ...value, fen: nextFen, pgn: '' });
+      commitBoardChange({ ...value, fen: nextFen, pgn: '' });
     }
   };
 
@@ -385,7 +503,7 @@ export function ChessboardStudio({
     const nextFen = buildFenFromPlacement(map, turn);
     setFenInput(nextFen);
     setPgnInput('');
-    onChange({ ...value, fen: nextFen, pgn: '' });
+    commitBoardChange({ ...value, fen: nextFen, pgn: '' });
   };
 
   const handleDrawArrow = (from: string, to: string) => {
@@ -393,7 +511,7 @@ export function ChessboardStudio({
     const nextArrows = exists
       ? value.arrows.filter((a) => !(a.from === from && a.to === to))
       : [...value.arrows, { from, to, color: annotateColor }];
-    onChange({ ...value, arrows: nextArrows });
+    commitBoardChange({ ...value, arrows: nextArrows });
   };
 
   const handleLoadFen = () => {
@@ -403,7 +521,7 @@ export function ChessboardStudio({
       const nextFen = c.fen();
       setError('');
       setPgnInput('');
-      onChange({ ...value, fen: nextFen, pgn: '' });
+      commitBoardChange({ ...value, fen: nextFen, pgn: '' });
     } catch {
       setError(isAr ? 'نص FEN غير صالح.' : 'Invalid FEN string.');
     }
@@ -418,7 +536,7 @@ export function ChessboardStudio({
       setError('');
       setFenInput(nextFen);
       setCurrentPly(c.history().length - 1);
-      onChange({ ...value, fen: nextFen, pgn: nextPgn });
+      commitBoardChange({ ...value, fen: nextFen, pgn: nextPgn });
     } catch {
       setError(isAr ? 'تدوين PGN غير صالح.' : 'Invalid PGN notation.');
     }
@@ -480,10 +598,23 @@ export function ChessboardStudio({
   );
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
-      {/* Left: Unified Interactive 8x8 Board + Shortcuts Guide */}
-      <div className="lg:col-span-6 space-y-3">
-        {/* Mode Switcher + Annotation Color Picker in ONE Unified Section */}
+    <div
+      ref={fullscreenRef}
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-[105] flex h-[100dvh] w-screen flex-col overflow-hidden studio-bg p-3 sm:p-4'
+          : 'grid gap-6 lg:grid-cols-12'
+      }
+    >
+      {/* Left / Main: Unified Interactive 8x8 Board + Fullscreen Controls */}
+      <div
+        className={
+          isFullscreen
+            ? 'flex h-full min-h-0 w-full flex-col gap-3 overflow-hidden'
+            : 'lg:col-span-7 space-y-3'
+        }
+      >
+        {/* Mode Switcher + Annotation Color Picker + Fullscreen Toggle */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border studio-border studio-surface p-1.5">
           <div className="flex items-center gap-1">
             {!diagramOnly && (
@@ -528,7 +659,7 @@ export function ChessboardStudio({
             </button>
           </div>
 
-          {/* Annotation Color Dots + Clear */}
+          {/* Annotation Color Dots + Clear + Fullscreen */}
           <div className="flex items-center gap-1.5 px-1">
             {ANNOTATION_COLORS.map((c) => (
               <button
@@ -547,43 +678,294 @@ export function ChessboardStudio({
             {(value.arrows.length > 0 || value.annotations.length > 0) && (
               <button
                 type="button"
-                onClick={() => onChange({ ...value, arrows: [], annotations: [] })}
+                onClick={() => commitBoardChange({ ...value, arrows: [], annotations: [] })}
                 className="ms-1 text-[11px] font-medium text-red-600 hover:underline"
               >
                 {t.clearAnnotations}
               </button>
             )}
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={!canUndo}
+              title={isAr ? 'تراجع (Ctrl+Z)' : 'Undo (Ctrl+Z)'}
+              aria-label={isAr ? 'تراجع' : 'Undo'}
+              className="ms-1 rounded-lg border studio-border p-1.5 studio-text-muted hover:border-[#C59B43] disabled:opacity-35 disabled:pointer-events-none"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={handleRedo}
+              disabled={!canRedo}
+              title={isAr ? 'إعادة (Ctrl+Shift+Z)' : 'Redo (Ctrl+Shift+Z)'}
+              aria-label={isAr ? 'إعادة' : 'Redo'}
+              className="rounded-lg border studio-border p-1.5 studio-text-muted hover:border-[#C59B43] disabled:opacity-35 disabled:pointer-events-none"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowShortcutsHelp((v) => !v)}
+              title={isAr ? 'اختصارات لوحة المفاتيح' : 'Keyboard shortcuts'}
+              aria-label={isAr ? 'اختصارات لوحة المفاتيح' : 'Keyboard shortcuts'}
+              className="ms-1 rounded-lg border studio-border p-1.5 studio-text-muted hover:border-[#C59B43]"
+            >
+              <Keyboard className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void (isFullscreen ? exitFullscreen() : enterFullscreen())}
+              title={
+                isFullscreen
+                  ? isAr ? 'خروج من ملء الشاشة (Esc)' : 'Exit Fullscreen (Esc)'
+                  : isAr ? 'ملء الشاشة (Shift+F)' : 'Fullscreen Board (Shift+F)'
+              }
+              aria-label={
+                isFullscreen
+                  ? isAr ? 'خروج من ملء الشاشة' : 'Exit Fullscreen'
+                  : isAr ? 'ملء الشاشة' : 'Enter Fullscreen'
+              }
+              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
+                isFullscreen
+                  ? 'border-[#C59B43] bg-[#C59B43] text-[#141815]'
+                  : 'studio-border studio-surface-muted hover:border-[#C59B43]'
+              }`}
+            >
+              {isFullscreen ? (
+                <>
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'إغلاق' : 'Exit'}</span>
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3.5 w-3.5 text-[#C59B43]" />
+                  <span className="hidden sm:inline">
+                    {isAr ? 'ملء الشاشة' : 'Fullscreen'}
+                  </span>
+                </>
+              )}
+            </button>
           </div>
         </div>
 
-        <div className="mx-auto max-w-[460px] shadow-lg">
-          <ChessboardView
-            fen={value.fen}
-            orientation={value.orientation}
-            boardTheme={value.boardTheme}
-            pieceSet={value.pieceSet}
-            showCoordinates={value.showCoordinates}
-            arrows={value.arrows}
-            annotations={value.annotations}
-            interactive
-            mode={mode}
-            selectedSquare={selectedSquare}
-            legalTargets={legalTargets}
-            onSquareClick={handleSquareClick}
-            onPieceDrop={handlePieceDrop}
-            onExternalPieceDrop={handleExternalPieceDrop}
-            onRightClickSquare={(sq) => toggleSquareAnnotation(sq, 'highlight')}
-            onDrawArrow={handleDrawArrow}
-          />
+        {showShortcutsHelp && (
+          <div className="flex items-start justify-between gap-3 rounded-xl border border-[#C59B43]/40 studio-surface p-3 text-[11px] shadow-md">
+            <div className="grid gap-1 sm:grid-cols-2 flex-1">
+              <span><strong>Shift+F</strong>: {isAr ? 'ملء الشاشة' : 'Toggle Fullscreen'}</span>
+              <span><strong>Esc</strong>: {isAr ? 'خروج من ملء الشاشة' : 'Exit Fullscreen'}</span>
+              <span><strong>Ctrl/Cmd+Z</strong>: {isAr ? 'تراجع' : 'Undo'}</span>
+              <span><strong>Ctrl/Cmd+Shift+Z</strong>: {isAr ? 'إعادة' : 'Redo'}</span>
+              <span><strong>F</strong>: {isAr ? 'قلب الرقعة' : 'Flip Board'}</span>
+              <span><strong>C</strong>: {isAr ? 'مسح العلامات' : 'Clear Marks'}</span>
+              <span><strong>1–4</strong>: {isAr ? 'تغيير لون التظليل' : 'Annotation Color'}</span>
+              <span><strong>◀ / ▶</strong>: {isAr ? 'التنقل بين النقلات' : 'Step Moves'}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowShortcutsHelp(false)}
+              aria-label="Close shortcuts"
+              className="rounded p-1 studio-text-muted hover:bg-[#C59B43]/15"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        <div
+          className={
+            isFullscreen
+              ? 'grid flex-1 min-h-0 grid-cols-1 items-center gap-3 overflow-hidden lg:grid-cols-[220px_minmax(0,1fr)_220px]'
+              : 'space-y-3'
+          }
+        >
+          {/* Fullscreen Left Sidebar: Piece Tray */}
+          {isFullscreen && (
+            <aside className="hidden lg:flex flex-col gap-3 rounded-xl border studio-border studio-surface p-3">
+              <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider studio-text-muted">
+                <span>{isAr ? 'القطع' : 'Piece Tray'}</span>
+                <span>12</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {PALETTE_PIECES.map((p) => (
+                  <div
+                    key={p}
+                    draggable
+                    onDragStart={(e) => {
+                      e.dataTransfer.setData('text/chess-piece', p);
+                    }}
+                    onClick={() => {
+                      setMode('setup');
+                      setSetupBrush(p);
+                    }}
+                    title={p}
+                    className={`flex h-10 cursor-grab active:cursor-grabbing items-center justify-center rounded-lg border transition-colors ${
+                      mode === 'setup' && setupBrush === p
+                        ? 'border-[#355E4B] bg-[#355E4B]/15 ring-1 ring-[#355E4B]'
+                        : 'studio-border studio-surface-muted hover:border-[#C59B43]'
+                    }`}
+                  >
+                    <ChessPieceSvg piece={p} pieceSet={value.pieceSet} className="h-7 w-7" />
+                  </div>
+                ))}
+              </div>
+              <div className="border-t studio-border pt-2 flex flex-col gap-1.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() =>
+                    commitBoardChange({
+                      ...value,
+                      orientation: value.orientation === 'white' ? 'black' : 'white',
+                    })
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border studio-border studio-surface-muted px-2.5 py-1.5 font-medium hover:border-[#C59B43]"
+                >
+                  <FlipVertical className="h-3.5 w-3.5" />
+                  <span>{t.flipBoard}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const startFen = new Chess().fen();
+                    setFenInput(startFen);
+                    setPgnInput('');
+                    setCurrentPly(-1);
+                    commitBoardChange({ ...value, fen: startFen, pgn: '' });
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border studio-border studio-surface-muted px-2.5 py-1.5 font-medium hover:border-[#C59B43]"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>{t.startPos}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const emptyFen = '8/8/8/8/8/8/8/8 w - - 0 1';
+                    setFenInput(emptyFen);
+                    setPgnInput('');
+                    setCurrentPly(-1);
+                    commitBoardChange({ ...value, fen: emptyFen, pgn: '' });
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border studio-border studio-surface-muted px-2.5 py-1.5 font-medium hover:border-[#C59B43]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{t.emptyBoard}</span>
+                </button>
+              </div>
+            </aside>
+          )}
+
+          {/* Centered Maximized Chessboard */}
+          <div
+            className={`mx-auto shadow-lg ${
+              isFullscreen
+                ? 'w-full max-w-[min(92vw,calc(100dvh-10rem))] lg:max-w-[min(calc(100vw-490px),calc(100dvh-6.5rem))] aspect-square'
+                : 'max-w-[540px]'
+            }`}
+          >
+            <ChessboardView
+              fen={value.fen}
+              orientation={value.orientation}
+              boardTheme={value.boardTheme}
+              pieceSet={value.pieceSet}
+              showCoordinates={value.showCoordinates}
+              arrows={value.arrows}
+              annotations={value.annotations}
+              interactive
+              mode={mode}
+              selectedSquare={selectedSquare}
+              legalTargets={legalTargets}
+              onSquareClick={handleSquareClick}
+              onPieceDrop={handlePieceDrop}
+              onExternalPieceDrop={handleExternalPieceDrop}
+              onRightClickSquare={(sq) => toggleSquareAnnotation(sq, 'highlight')}
+              onDrawArrow={handleDrawArrow}
+            />
+          </div>
+
+          {/* Fullscreen Right Sidebar: Turn, Marks & Quick Controls */}
+          {isFullscreen && (
+            <aside className="hidden lg:flex flex-col gap-3 rounded-xl border studio-border studio-surface p-3 text-xs">
+              <div className="text-[10px] font-semibold uppercase tracking-wider studio-text-muted">
+                {isAr ? 'التحكم السريع' : 'Workspace Tools'}
+              </div>
+              <div className="flex items-center justify-between rounded-lg border studio-border studio-surface-muted px-2.5 py-2">
+                <span className="studio-text-muted">{isAr ? 'الدور' : 'Turn'}</span>
+                <select
+                  value={turn}
+                  onChange={(e) => {
+                    const map = parseFenPlacement(value.fen);
+                    const nextFen = buildFenFromPlacement(map, e.target.value as 'w' | 'b');
+                    setFenInput(nextFen);
+                    commitBoardChange({ ...value, fen: nextFen });
+                  }}
+                  className="rounded border studio-border bg-transparent px-1.5 py-0.5 text-xs"
+                >
+                  <option value="w">{isAr ? 'الأبيض' : 'White'}</option>
+                  <option value="b">{isAr ? 'الأسود' : 'Black'}</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <span className="text-[10px] font-semibold uppercase tracking-wider studio-text-muted">
+                  {isAr ? 'لون التظليل' : 'Highlight Color'}
+                </span>
+                <div className="flex items-center gap-2">
+                  {ANNOTATION_COLORS.map((c) => (
+                    <button
+                      key={c.color}
+                      type="button"
+                      onClick={() => setAnnotateColor(c.color)}
+                      className={`h-6 w-6 rounded-full border-2 ${
+                        annotateColor === c.color ? 'border-[#C59B43] scale-110' : 'border-transparent opacity-75'
+                      }`}
+                      style={{ backgroundColor: c.color }}
+                      title={`${isAr ? c.labelAr : c.labelEn} (${c.key})`}
+                    />
+                  ))}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => commitBoardChange({ ...value, arrows: [], annotations: [] })}
+                disabled={value.arrows.length === 0 && value.annotations.length === 0}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg border studio-border studio-surface-muted px-2.5 py-1.5 font-medium hover:border-[#C59B43] disabled:opacity-40"
+              >
+                <Eraser className="h-3.5 w-3.5" />
+                <span>{t.clearAnnotations}</span>
+              </button>
+              <div className="border-t studio-border pt-2 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleUndo}
+                  disabled={!canUndo}
+                  className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border studio-border studio-surface-muted px-2 py-1.5 font-medium hover:border-[#C59B43] disabled:opacity-35"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'تراجع' : 'Undo'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRedo}
+                  disabled={!canRedo}
+                  className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border studio-border studio-surface-muted px-2 py-1.5 font-medium hover:border-[#C59B43] disabled:opacity-35"
+                >
+                  <Redo2 className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'إعادة' : 'Redo'}</span>
+                </button>
+              </div>
+            </aside>
+          )}
         </div>
 
-        {/* Pieces Dragger Tray (drag any piece onto any board cell) */}
-        <div className="mx-auto max-w-[460px] rounded-xl border studio-border studio-surface p-2.5 space-y-1.5">
-          <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider studio-text-muted">
-            <span>{isAr ? 'اسحب القطع إلى مربعات الرقعة' : 'Drag Pieces onto Board Cells'}</span>
-            <span className="font-normal">12</span>
-          </div>
-          <div className="grid grid-cols-6 gap-1">
+        {/* Pieces Dragger Tray (normal mode + mobile fullscreen compact strip) */}
+        <div className={isFullscreen ? 'lg:hidden mx-auto w-full max-w-[460px] rounded-xl border studio-border studio-surface p-2' : 'mx-auto max-w-[460px] rounded-xl border studio-border studio-surface p-2.5 space-y-1.5'}>
+          {!isFullscreen && (
+            <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider studio-text-muted">
+              <span>{isAr ? 'اسحب القطع إلى مربعات الرقعة' : 'Drag Pieces onto Board Cells'}</span>
+              <span className="font-normal">12</span>
+            </div>
+          )}
+          <div className={isFullscreen ? 'grid grid-cols-12 gap-1' : 'grid grid-cols-6 gap-1'}>
             {PALETTE_PIECES.map((p) => (
               <div
                 key={p}
@@ -608,13 +990,14 @@ export function ChessboardStudio({
           </div>
         </div>
 
-        {/* Board Action Bar */}
+        {/* Board Action Bar (normal mode) */}
+        {!isFullscreen && (
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() =>
-                onChange({
+                commitBoardChange({
                   ...value,
                   orientation: value.orientation === 'white' ? 'black' : 'white',
                 })
@@ -631,7 +1014,7 @@ export function ChessboardStudio({
                 setFenInput(startFen);
                 setPgnInput('');
                 setCurrentPly(-1);
-                onChange({ ...value, fen: startFen, pgn: '' });
+                commitBoardChange({ ...value, fen: startFen, pgn: '' });
               }}
               className="inline-flex items-center gap-1 rounded-lg border studio-border studio-surface px-2.5 py-1.5 font-medium hover:border-[#C59B43]"
             >
@@ -645,7 +1028,7 @@ export function ChessboardStudio({
                 setFenInput(emptyFen);
                 setPgnInput('');
                 setCurrentPly(-1);
-                onChange({ ...value, fen: emptyFen, pgn: '' });
+                commitBoardChange({ ...value, fen: emptyFen, pgn: '' });
               }}
               className="inline-flex items-center gap-1 rounded-lg border studio-border studio-surface px-2.5 py-1.5 font-medium hover:border-[#C59B43]"
             >
@@ -673,8 +1056,10 @@ export function ChessboardStudio({
             </button>
           </div>
         </div>
+        )}
 
-        {/* Mouse & Keyboard Shortcuts Instructions */}
+        {/* Mouse & Keyboard Shortcuts Instructions (normal mode) */}
+        {!isFullscreen && (
         <div className="rounded-xl border studio-border studio-surface-muted p-3 text-[11px] space-y-1.5">
           <div className="flex items-center gap-1.5 font-semibold">
             <Keyboard className="h-3.5 w-3.5 text-[#C59B43]" />
@@ -705,10 +1090,12 @@ export function ChessboardStudio({
             </span>
           </div>
         </div>
+        )}
       </div>
 
       {/* Right: Categorized Study Library, Setup Palette, Styling, FEN/PGN & History */}
-      <div className="lg:col-span-6 space-y-4">
+      {!isFullscreen && (
+      <div className="lg:col-span-5 space-y-4">
         {error && (
           <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">
             {error}
@@ -817,7 +1204,7 @@ export function ChessboardStudio({
                   setPgnInput(nextPgn);
                   setFenInput(nextFen);
                   setCurrentPly(c.history().length - 1);
-                  onChange({ ...value, fen: nextFen, pgn: nextPgn });
+                  commitBoardChange({ ...value, fen: nextFen, pgn: nextPgn });
                   return;
                 } catch {
                   // fallback to fen
@@ -1049,6 +1436,56 @@ export function ChessboardStudio({
           </div>
         </div>
       </div>
+      )}
+
+      {/* Compact Piece Tray in Fullscreen Setup Mode */}
+      {isFullscreen && mode === 'setup' && (
+        <div className="mx-auto w-full max-w-4xl rounded-xl border studio-border studio-surface p-3">
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            {PALETTE_PIECES.map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => setSetupBrush(p)}
+                className={`flex h-9 w-9 items-center justify-center rounded-lg border text-xl transition-colors ${
+                  setupBrush === p
+                    ? 'border-[#355E4B] bg-[#355E4B]/15 ring-1 ring-[#355E4B]'
+                    : 'studio-border hover:border-[#C59B43]'
+                }`}
+              >
+                {PIECE_UNICODE[p]}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setSetupBrush('erase')}
+              aria-label={isAr ? 'مسح قطعة' : 'Erase piece'}
+              className={`flex h-9 w-9 items-center justify-center rounded-lg border transition-colors ${
+                setupBrush === 'erase'
+                  ? 'border-[#B84A39] bg-[#B84A39]/15 text-[#B84A39]'
+                  : 'studio-border hover:border-[#C59B43]'
+              }`}
+            >
+              <Eraser className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <PromotionModal
+        locale={locale}
+        pending={pendingPromotion}
+        pieceSet={value.pieceSet}
+        onSelect={(piece) => {
+          if (pendingPromotion) {
+            executePlayMove(pendingPromotion.from, pendingPromotion.to, piece);
+          }
+        }}
+        onCancel={() => {
+          setPendingPromotion(null);
+          setSelectedSquare(null);
+        }}
+      />
     </div>
   );
 }

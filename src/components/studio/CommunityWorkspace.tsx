@@ -16,6 +16,7 @@ import { Locale, UserProfile } from '@/types/studio';
 interface CommunityWorkspaceProps {
   locale: Locale;
   profile: UserProfile;
+  isAdminOwner?: boolean;
   registeredProfiles: UserProfile[];
   onOpenPublicProfile: (usernameOrId: string) => void;
   onUpdateProfile: (next: UserProfile) => void;
@@ -24,6 +25,7 @@ interface CommunityWorkspaceProps {
 export function CommunityWorkspace({
   locale,
   profile,
+  isAdminOwner = false,
   registeredProfiles,
   onOpenPublicProfile,
   onUpdateProfile,
@@ -181,23 +183,27 @@ export function CommunityWorkspace({
                 </div>
 
                 <div className="flex flex-wrap gap-2 border-t studio-border pt-3">
-                  <button
-                    type="button"
-                    onClick={() => onOpenPublicProfile(member.username)}
-                    className="flex-1 rounded-lg border studio-border px-3 py-1.5 text-xs font-medium hover:border-[#C59B43]"
-                  >
-                    {isAr ? 'فتح الملف' : 'View Profile'}
-                  </button>
+                  {isAdminOwner && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onOpenPublicProfile(member.username)}
+                        className="flex-1 rounded-lg border studio-border px-3 py-1.5 text-xs font-medium hover:border-[#C59B43]"
+                      >
+                        {isAr ? 'فتح الملف' : 'View Profile'}
+                      </button>
 
-                  <a
-                    href={`/?section=public-profile&user=${encodeURIComponent(member.username)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={isAr ? 'فتح في تبويب جديد' : 'Open in new tab'}
-                    className="inline-flex items-center justify-center rounded-lg border studio-border px-2.5 py-1.5 text-xs hover:border-[#C59B43]"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
+                      <a
+                        href={`/?section=public-profile&user=${encodeURIComponent(member.username)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={isAr ? 'فتح في تبويب جديد' : 'Open in new tab'}
+                        className="inline-flex items-center justify-center rounded-lg border studio-border px-2.5 py-1.5 text-xs hover:border-[#C59B43]"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    </>
+                  )}
 
                   {!isSelf &&
                     (isFriend ? (

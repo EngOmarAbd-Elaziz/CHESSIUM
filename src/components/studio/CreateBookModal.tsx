@@ -56,8 +56,8 @@ export function CreateBookModal({
       description:
         description.trim() ||
         (bookLang === 'ar'
-          ? 'مخطوطة شطرنج شخصية منسقة بمقاس A4.'
-          : 'A personal A4 chess study manuscript.'),
+          ? 'مخطوطة شطرنج شخصية منسقة للطباعة والدراسة.'
+          : 'A personal chess study manuscript.'),
       author: author.trim() || 'Chess Book Studio',
       language: bookLang,
       orientation,
@@ -66,7 +66,7 @@ export function CreateBookModal({
   };
 
   return (
-    <div className="chessium-modal-overlay fixed inset-0 z-50 flex items-center justify-center bg-[#141815]/60 p-3 sm:p-4 backdrop-blur-xs">
+    <div className="chessium-modal-overlay fixed inset-0 flex items-center justify-center bg-[#141815]/60 p-3 sm:p-4 backdrop-blur-xs">
       <div className="chessium-modal-panel max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#DFD8C8] studio-surface bg-[#FFFDF8] shadow-2xl">
         <div className="flex items-center justify-between border-b border-[#E6E0D4] px-6 py-4">
           <div className="flex items-center gap-2.5">

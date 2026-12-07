@@ -17,32 +17,44 @@ import {
 } from 'lucide-react';
 import { ChessboardView } from '@/components/chess/ChessboardView';
 import { ChessPieceSvg } from '@/components/chess/ChessPieceSvg';
+import { FriendsListModal } from '@/components/studio/FriendsListModal';
+import { ModalPortal } from '@/components/ui/ModalPortal';
 import { useOverlayLock } from '@/components/ui/OverlayProvider';
 import { EloRecord } from '@/lib/chessAi';
 import { A4_DIMENSIONS, Book, Locale, UserProfile } from '@/types/studio';
 
 interface PublicProfilePageProps {
   locale: Locale;
+  isAdminOwner?: boolean;
   viewedProfile: UserProfile | null;
   currentUser: UserProfile;
   eloRecord: EloRecord;
   books: Book[];
   onBackToCommunity: () => void;
   onUpdateCurrentUser: (next: UserProfile) => void;
+  onCreateBookCopy?: (book: Book) => boolean;
+  onOpenFriendProfile?: (usernameOrId: string) => void;
 }
 
 export function PublicProfilePage({
   locale,
+  isAdminOwner = false,
   viewedProfile,
   currentUser,
   eloRecord,
   books,
   onBackToCommunity,
   onUpdateCurrentUser,
+  onCreateBookCopy,
+  onOpenFriendProfile,
 }: PublicProfilePageProps) {
   const isAr = locale === 'ar';
   const [requestSent, setRequestSent] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
+  const [showFriendsModal, setShowFriendsModal] = useState(false);
+  const [copyingBookId, setCopyingBookId] = useState<string | null>(null);
+  const [copiedBookIds, setCopiedBookIds] = useState<string[]>([]);
+  const [copyFeedback, setCopyFeedback] = useState<string>('');
   const [visitorPreview, setVisitorPreview] = useState(false);
   const [showAllBooks, setShowAllBooks] = useState(false);
   const [openedBook, setOpenedBook] = useState<Book | null>(null);
@@ -64,6 +76,30 @@ export function PublicProfilePage({
     observer.observe(viewport);
     return () => observer.disconnect();
   }, [openedBook]);
+
+  if (!isAdminOwner) {
+    return (
+      <main className="mx-auto w-full max-w-3xl px-4 sm:px-6 py-12 text-center space-y-4">
+        <Lock className="mx-auto h-10 w-10 text-[#C59B43]" />
+        <h1 className="font-serif text-2xl font-semibold">
+          {isAr ? 'ميزة متاحة للمشرف فقط' : 'Admin Access Required'}
+        </h1>
+        <p className="text-sm studio-text-muted">
+          {isAr
+            ? 'الملف العام ومعاينة الزائر متاحان لحساب المشرف (المالك) فقط.'
+            : 'Public Profile and Preview as Visitor are available only to the admin account.'}
+        </p>
+        <button
+          type="button"
+          onClick={onBackToCommunity}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1C221E] px-4 py-2 text-xs font-semibold text-[#FAF7F0]"
+        >
+          <ArrowLeft className={`h-3.5 w-3.5 ${isAr ? 'rotate-180' : ''}`} />
+          <span>{isAr ? 'العودة للمجتمع' : 'Back to Community'}</span>
+        </button>
+      </main>
+    );
+  }
 
   if (!viewedProfile) {
     return (
@@ -95,15 +131,42 @@ export function PublicProfilePage({
   const isFriend = currentUser.friends.includes(viewedProfile.publicUserId);
   const totalGames = eloRecord.wins + eloRecord.losses + eloRecord.draws;
 
-  const ownerBooks = books.filter(
-    (b) => !b.archived && (b.ownerId === viewedProfile.publicUserId || isOwnProfile)
-  );
-  const featuredIds = viewedProfile.featuredBookIds ?? [];
-  const featuredBooks =
-    featuredIds.length > 0
-      ? ownerBooks.filter((b) => featuredIds.includes(b.id)).slice(0, 2)
-      : ownerBooks.slice(0, 2);
+  const ownerBooks = [...books]
+    .filter((b) => !b.archived && (b.ownerId === viewedProfile.publicUserId || isOwnProfile))
+    .sort((a, b) => {
+      const ta = new Date(a.updatedAt || a.createdAt || 0).getTime();
+      const tb = new Date(b.updatedAt || b.createdAt || 0).getTime();
+      return tb - ta;
+    });
+  const featuredBooks = ownerBooks.slice(0, 4);
   const displayedBooks = showAllBooks ? ownerBooks : featuredBooks;
+
+  const handleCopyBook = (book: Book) => {
+    if (!onCreateBookCopy || copyingBookId === book.id || copiedBookIds.includes(book.id)) {
+      return;
+    }
+    setCopyingBookId(book.id);
+    setCopyFeedback('');
+    try {
+      const ok = onCreateBookCopy(book);
+      if (ok) {
+        setCopiedBookIds((prev) => [...prev, book.id]);
+        setCopyFeedback(
+          isAr
+            ? `تم إنشاء نسخة خاصة من "${book.title}" في مكتبتك.`
+            : `Created a personal copy of "${book.title}" in your Library.`
+        );
+      } else {
+        setCopyFeedback(
+          isAr
+            ? 'تعذر إنشاء نسخة من هذا الكتاب (ربما بلغت الحد الأقصى للكتب).'
+            : 'Unable to copy this book (check your personal book limit).'
+        );
+      }
+    } finally {
+      setCopyingBookId(null);
+    }
+  };
 
   const handleToggleFriend = () => {
     if (isOwnProfile && visitorPreview) {
@@ -135,7 +198,7 @@ export function PublicProfilePage({
           <span>{isAr ? 'العودة إلى المجتمع' : 'Back to Community'}</span>
         </button>
 
-        {isOwnProfile && (
+        {isAdminOwner && isOwnProfile && (
           <button
             type="button"
             onClick={() => setVisitorPreview((v) => !v)}
@@ -258,15 +321,21 @@ export function PublicProfilePage({
             </div>
           </div>
 
-          <div className="rounded-xl studio-surface-muted border studio-border p-3.5">
+          <button
+            type="button"
+            onClick={() => setShowFriendsModal(true)}
+            className="chessium-interactive rounded-xl studio-surface-muted border studio-border p-3.5 text-start hover:border-[#C59B43]"
+          >
             <div className="flex items-center justify-between studio-text-muted">
-              <span>{isAr ? 'عدد الأصدقاء' : 'Friends'}</span>
+              <span>{isAr ? 'الأصدقاء' : 'Friends'}</span>
               <Users className="h-3.5 w-3.5 text-[#355E4B]" />
             </div>
             <div className="mt-1 font-serif text-xl font-bold">
-              {viewedProfile.friends.length}
+              {(!isOwnProfile || visitorPreview) && viewedProfile.showFriendsList === false
+                ? isAr ? 'خاص' : 'Private'
+                : viewedProfile.friends.length}
             </div>
-          </div>
+          </button>
 
           <div className="rounded-xl studio-surface-muted border studio-border p-3.5">
             <div className="flex items-center justify-between studio-text-muted">
@@ -368,30 +437,66 @@ export function PublicProfilePage({
                   </p>
                 </div>
 
-                <div className="flex items-center justify-between border-t studio-border pt-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t studio-border pt-2.5">
                   <span className="text-[11px] studio-text-muted">
                     {book.author || viewedProfile.displayName}
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenedBook(book);
-                    }}
-                    className="rounded-lg bg-[#1C221E] px-3 py-1.5 text-[11px] font-semibold text-[#FAF7F0] hover:opacity-90"
-                  >
-                    {isAr ? 'قراءة الكتاب' : 'Read Book'}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {onCreateBookCopy && (!isOwnProfile || visitorPreview) && (
+                      <button
+                        type="button"
+                        disabled={copyingBookId === book.id || copiedBookIds.includes(book.id)}
+                        onClick={() => handleCopyBook(book)}
+                        className="rounded-lg border studio-border px-2.5 py-1.5 text-[11px] font-medium hover:border-[#C59B43] disabled:opacity-60"
+                      >
+                        {copiedBookIds.includes(book.id)
+                          ? isAr ? 'تم النسخ' : 'Copied'
+                          : isAr ? 'إنشاء نسخة' : 'Create a Copy'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenedBook(book);
+                      }}
+                      className="rounded-lg bg-[#1C221E] px-3 py-1.5 text-[11px] font-semibold text-[#FAF7F0] hover:opacity-90"
+                    >
+                      {isAr ? 'قراءة الكتاب' : 'Read Book'}
+                    </button>
+                  </div>
                 </div>
               </article>
             ))}
           </div>
         )}
+        {copyFeedback && (
+          <p role="status" className="rounded-xl border border-[#C59B43]/35 bg-[#C59B43]/10 px-3.5 py-2 text-xs">
+            {copyFeedback}
+          </p>
+        )}
       </section>
+
+      <FriendsListModal
+        locale={locale}
+        isOpen={showFriendsModal}
+        targetUsername={viewedProfile.username}
+        targetDisplayName={viewedProfile.displayName}
+        isOwner={isOwnProfile && !visitorPreview}
+        showFriendsList={viewedProfile.showFriendsList !== false}
+        localFriends={viewedProfile.friends.map((fid) => ({
+          id: fid,
+          username: fid,
+          displayName: fid,
+        }))}
+        onClose={() => setShowFriendsModal(false)}
+        onSelectFriend={onOpenFriendProfile}
+      />
 
       {/* Read-Only Book Reader Modal (Fixed Header & Close Button) */}
       {openedBook && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-2 sm:p-4 backdrop-blur-xs">
-          <div role="dialog" aria-modal="true" aria-label={openedBook.title} className="flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border studio-border studio-surface shadow-2xl">
+        <ModalPortal>
+        <div className="chessium-modal-overlay fixed inset-0 flex items-center justify-center bg-black/65 p-2 sm:p-4 backdrop-blur-xs">
+          <div role="dialog" aria-modal="true" aria-label={openedBook.title} className="chessium-modal-panel flex max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border studio-border studio-surface shadow-2xl">
             {/* Fixed Non-Scrolling Header */}
             <div className="flex shrink-0 items-center justify-between gap-3 border-b studio-border px-5 py-3.5">
               <div className="min-w-0">
@@ -405,14 +510,28 @@ export function PublicProfilePage({
                   {openedBook.title}
                 </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => setOpenedBook(null)}
-                aria-label="Close"
-                className="rounded-lg p-1.5 studio-text-muted hover:bg-[#C59B43]/15"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                {onCreateBookCopy && (!isOwnProfile || visitorPreview) && (
+                  <button
+                    type="button"
+                    disabled={copyingBookId === openedBook.id || copiedBookIds.includes(openedBook.id)}
+                    onClick={() => handleCopyBook(openedBook)}
+                    className="rounded-xl border studio-border px-3 py-1.5 text-xs font-medium hover:border-[#C59B43] disabled:opacity-60"
+                  >
+                    {copiedBookIds.includes(openedBook.id)
+                      ? isAr ? 'تم النسخ' : 'Copied'
+                      : isAr ? 'إنشاء نسخة خاصة' : 'Create a Copy'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setOpenedBook(null)}
+                  aria-label="Close"
+                  className="rounded-lg p-1.5 studio-text-muted hover:bg-[#C59B43]/15"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             {/* Continuous vertical reader. The editor keeps its own page navigation. */}
@@ -551,6 +670,7 @@ export function PublicProfilePage({
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </main>
   );

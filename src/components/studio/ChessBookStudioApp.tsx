@@ -1,22 +1,10 @@
 'use client';
 
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ChessboardState } from '@/components/chess/ChessboardStudio';
-import { ChessLabWorkspace } from '@/components/chess/ChessLabWorkspace';
-import { PersonalAiWorkspace } from '@/components/chess/PersonalAiWorkspace';
-import { PlayAMatchWorkspace } from '@/components/chess/PlayAMatchWorkspace';
-import { PlayAiWorkspace } from '@/components/chess/PlayAiWorkspace';
-import { BookEditor } from '@/components/editor/BookEditor';
-import { AdminWorkspace } from '@/components/studio/AdminWorkspace';
-import { CommunityWorkspace } from '@/components/studio/CommunityWorkspace';
 import { CreateBookModal } from '@/components/studio/CreateBookModal';
 import { Homepage } from '@/components/studio/Homepage';
-import { LearningProgress } from '@/components/studio/LearningProgress';
-import { LibraryDashboard } from '@/components/studio/LibraryDashboard';
-import { MailboxWorkspace } from '@/components/studio/MailboxWorkspace';
-import { ProfileWorkspace } from '@/components/studio/ProfileWorkspace';
-import { PublicProfilePage } from '@/components/studio/PublicProfilePage';
-import { ResourcesLibrary } from '@/components/studio/ResourcesLibrary';
+import { KnightIntroOverlay } from '@/components/studio/KnightIntroOverlay';
 import {
   StudioBottomNav,
   StudioHeader,
@@ -26,7 +14,55 @@ import {
   TemplateCustomization,
 } from '@/components/studio/TemplatesGallery';
 import { ThemeEditorModal } from '@/components/studio/ThemeEditorModal';
-import { SkeletonStudioShell } from '@/components/ui/Skeleton';
+import { SkeletonSection, SkeletonStudioShell } from '@/components/ui/Skeleton';
+
+const loadChessLab = () => import('@/components/chess/ChessLabWorkspace').then((m) => ({ default: m.ChessLabWorkspace }));
+const loadPersonalAi = () => import('@/components/chess/PersonalAiWorkspace').then((m) => ({ default: m.PersonalAiWorkspace }));
+const loadPlayMatch = () => import('@/components/chess/PlayAMatchWorkspace').then((m) => ({ default: m.PlayAMatchWorkspace }));
+const loadPlayBots = () => import('@/components/chess/PlayAiWorkspace').then((m) => ({ default: m.PlayAiWorkspace }));
+const loadBookEditor = () => import('@/components/editor/BookEditor').then((m) => ({ default: m.BookEditor }));
+const loadAdmin = () => import('@/components/studio/AdminWorkspace').then((m) => ({ default: m.AdminWorkspace }));
+const loadCommunity = () => import('@/components/studio/CommunityWorkspace').then((m) => ({ default: m.CommunityWorkspace }));
+const loadLearning = () => import('@/components/studio/LearningProgress').then((m) => ({ default: m.LearningProgress }));
+const loadLibrary = () => import('@/components/studio/LibraryDashboard').then((m) => ({ default: m.LibraryDashboard }));
+const loadMailbox = () => import('@/components/studio/MailboxWorkspace').then((m) => ({ default: m.MailboxWorkspace }));
+const loadProfile = () => import('@/components/studio/ProfileWorkspace').then((m) => ({ default: m.ProfileWorkspace }));
+const loadPublicProfile = () => import('@/components/studio/PublicProfilePage').then((m) => ({ default: m.PublicProfilePage }));
+const importResourcesWorkspace = () => import('@/components/studio/ResourcesLibrary').then((m) => ({ default: m.ResourcesLibrary }));
+
+const ChessLabWorkspace = lazy(loadChessLab);
+const PersonalAiWorkspace = lazy(loadPersonalAi);
+const PlayAMatchWorkspace = lazy(loadPlayMatch);
+const PlayAiWorkspace = lazy(loadPlayBots);
+const BookEditor = lazy(loadBookEditor);
+const AdminWorkspace = lazy(loadAdmin);
+const CommunityWorkspace = lazy(loadCommunity);
+const LearningProgress = lazy(loadLearning);
+const LibraryDashboard = lazy(loadLibrary);
+const MailboxWorkspace = lazy(loadMailbox);
+const ProfileWorkspace = lazy(loadProfile);
+const PublicProfilePage = lazy(loadPublicProfile);
+const ResourcesLibrary = lazy(importResourcesWorkspace);
+
+const INACTIVITY_REVALIDATE_MS = 10 * 60 * 1000;
+
+function prefetchSectionChunk(section: StudioSection) {
+  switch (section) {
+    case 'library': void loadLibrary(); break;
+    case 'chess-lab': void loadChessLab(); break;
+    case 'play-match': void loadPlayMatch(); break;
+    case 'play-bots': void loadPlayBots(); break;
+    case 'personal-ai': void loadPersonalAi(); break;
+    case 'resources': void importResourcesWorkspace(); break;
+    case 'learning': void loadLearning(); break;
+    case 'community': void loadCommunity(); break;
+    case 'public-profile': void loadPublicProfile(); break;
+    case 'profile': void loadProfile(); break;
+    case 'mailbox': void loadMailbox(); break;
+    case 'admin': void loadAdmin(); break;
+    default: break;
+  }
+}
 import { LoginRequiredDialog } from '@/components/auth/LoginRequiredDialog';
 import { useAuth } from '@/components/auth/AuthProvider';
 import { AiTrainingState, EloRecord } from '@/lib/chessAi';
@@ -116,7 +152,7 @@ const VALID_SECTIONS: StudioSection[] = [
 ];
 
 function requiresAuthentication(section: StudioSection): boolean {
-  return section !== 'home' && section !== 'public-profile';
+  return section !== 'home';
 }
 
 function sectionUrl(section: StudioSection, userParam?: string): string {
@@ -197,6 +233,9 @@ export function ChessBookStudioApp() {
     getInitialUserParamFromUrl()
   );
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
+  const [showIntro, setShowIntro] = useState<boolean>(
+    () => typeof window !== 'undefined' && getInitialSectionFromUrl() === 'home'
+  );
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showThemeEditor, setShowThemeEditor] = useState(false);
   const [initialTemplateId, setInitialTemplateId] =
@@ -212,7 +251,7 @@ export function ChessBookStudioApp() {
       setAccessPrompt({ next: sectionUrl(sec, userParam), ownerRequired: false });
       return;
     }
-    if (sec === 'admin' && authProfile?.role !== 'owner') {
+    if ((sec === 'admin' || sec === 'public-profile') && authProfile?.role !== 'owner') {
       setAccessPrompt({ next: '/', ownerRequired: true });
       return;
     }
@@ -238,6 +277,28 @@ export function ChessBookStudioApp() {
     }
   }, [authLoading, authUser, authProfile?.role, mfaRequired]);
 
+  const lastHiddenAtRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        lastHiddenAtRef.current = Date.now();
+      } else if (
+        lastHiddenAtRef.current !== null &&
+        Date.now() - lastHiddenAtRef.current >= INACTIVITY_REVALIDATE_MS
+      ) {
+        lastHiddenAtRef.current = null;
+        if (authUser) {
+          void refreshProfile().catch(() => undefined);
+        }
+      } else {
+        lastHiddenAtRef.current = null;
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [authUser, refreshProfile]);
+
   useEffect(() => {
     const onPopState = () => {
       setActiveSection(getInitialSectionFromUrl());
@@ -251,17 +312,26 @@ export function ChessBookStudioApp() {
     if (authLoading) return;
     const requested = getInitialSectionFromUrl();
     if (requiresAuthentication(requested) && (!authUser || mfaRequired)) {
-      // Synchronize an unauthorized deep link with app state and browser history.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setAccessPrompt({ next: sectionUrl(requested, getInitialUserParamFromUrl()), ownerRequired: false });
-      setActiveSection('home');
-      window.history.replaceState({}, '', '/');
-    } else if (requested === 'admin' && authProfile?.role !== 'owner') {
-      setAccessPrompt({ next: '/', ownerRequired: true });
-      setActiveSection('home');
-      window.history.replaceState({}, '', '/');
+      queueMicrotask(() => {
+        setAccessPrompt({ next: sectionUrl(requested, getInitialUserParamFromUrl()), ownerRequired: false });
+        setActiveSection('home');
+        window.history.replaceState({}, '', '/');
+      });
+    } else if ((requested === 'admin' || requested === 'public-profile') && authProfile?.role !== 'owner') {
+      queueMicrotask(() => {
+        setAccessPrompt({ next: '/', ownerRequired: true });
+        setActiveSection('home');
+        window.history.replaceState({}, '', '/');
+      });
     }
   }, [activeSection, authLoading, authUser, authProfile?.role, mfaRequired]);
+
+  useEffect(() => {
+    if (authLoading || !authUser || !authProfile) return;
+    if (authProfile.onboardingCompleted === false) {
+      window.location.replace('/onboarding');
+    }
+  }, [authLoading, authUser, authProfile]);
 
   useEffect(() => {
     const authenticatedUserId = authUser?.id;
@@ -492,12 +562,14 @@ export function ChessBookStudioApp() {
     saveCompletedLessonIds(next);
   };
 
-  if (!mounted || (authLoading && requiresAuthentication(getInitialSectionFromUrl()))) {
+  if (!mounted || (authLoading && !authUser && requiresAuthentication(getInitialSectionFromUrl()))) {
     return <SkeletonStudioShell />;
   }
 
   const hasAccessToActiveSection = !requiresAuthentication(activeSection) || Boolean(authUser && !mfaRequired);
-  const hasOwnerAccess = activeSection !== 'admin' || authProfile?.role === 'owner';
+  const hasOwnerAccess =
+    (activeSection !== 'admin' && activeSection !== 'public-profile') ||
+    authProfile?.role === 'owner';
   const renderedSection = hasAccessToActiveSection && hasOwnerAccess ? activeSection : 'home';
 
   const handleLogout = async () => {
@@ -513,25 +585,27 @@ export function ChessBookStudioApp() {
   return (
     <div dir={getDirection(prefs.locale)} className="min-h-screen flex flex-col studio-bg">
       {activeBook ? (
-        <BookEditor
-          key={activeBook.id}
-          initialBook={activeBook}
-          locale={prefs.locale}
-          savedPositions={positions}
-          onToggleLocale={handleToggleLocale}
-          onOpenThemeEditor={() => setShowThemeEditor(true)}
-          onBookPersisted={(savedBook) => {
-            setBooks((prev) =>
-              prev.map((b) => (b.id === savedBook.id ? savedBook : b))
-            );
-          }}
-          onBackToLibrary={(latestBook) => {
-            setBooks((prev) =>
-              prev.map((b) => (b.id === latestBook.id ? latestBook : b))
-            );
-            setActiveBookId(null);
-          }}
-        />
+        <Suspense fallback={<SkeletonStudioShell />}>
+          <BookEditor
+            key={activeBook.id}
+            initialBook={activeBook}
+            locale={prefs.locale}
+            savedPositions={positions}
+            onToggleLocale={handleToggleLocale}
+            onOpenThemeEditor={() => setShowThemeEditor(true)}
+            onBookPersisted={(savedBook) => {
+              setBooks((prev) =>
+                prev.map((b) => (b.id === savedBook.id ? savedBook : b))
+              );
+            }}
+            onBackToLibrary={(latestBook) => {
+              setBooks((prev) =>
+                prev.map((b) => (b.id === latestBook.id ? latestBook : b))
+              );
+              setActiveBookId(null);
+            }}
+          />
+        </Suspense>
       ) : (
         <>
           <StudioHeader
@@ -543,17 +617,25 @@ export function ChessBookStudioApp() {
             isAuthenticated={Boolean(authUser)}
             onLogout={() => void handleLogout()}
             onSelectSection={navigateToSection}
+            onPrefetchSection={prefetchSectionChunk}
             onToggleLocale={handleToggleLocale}
             onOpenThemeEditor={() => setShowThemeEditor(true)}
             onShowWelcome={() => navigateToSection('home')}
           />
 
-          <div key={renderedSection} className="flex-1 pb-24 chessium-fade-in">
+          <div
+            key={renderedSection}
+            className={`flex-1 chessium-fade-in ${
+              renderedSection === 'personal-ai' ? 'pb-18 lg:pb-16' : 'pb-24'
+            }`}
+          >
+            <Suspense fallback={<SkeletonSection />}>
             {renderedSection === 'home' ? (
               <Homepage
                 locale={prefs.locale}
                 onNavigate={navigateToSection}
                 onOpenExampleBook={handleOpenExampleBook}
+                onReplayIntro={() => setShowIntro(true)}
                 onCreateBook={() => {
                   if (!authUser) {
                     setAccessPrompt({ next: sectionUrl('library'), ownerRequired: false });
@@ -632,6 +714,7 @@ export function ChessBookStudioApp() {
               <CommunityWorkspace
                 locale={prefs.locale}
                 profile={profile}
+                isAdminOwner={authProfile?.role === 'owner'}
                 registeredProfiles={[profile]}
                 onOpenPublicProfile={(usernameOrId) =>
                   navigateToSection('public-profile', usernameOrId)
@@ -644,6 +727,7 @@ export function ChessBookStudioApp() {
             ) : renderedSection === 'public-profile' ? (
               <PublicProfilePage
                 locale={prefs.locale}
+                isAdminOwner={authProfile?.role === 'owner'}
                 viewedProfile={
                   [profile].find(
                     (p) =>
@@ -658,6 +742,24 @@ export function ChessBookStudioApp() {
                 onUpdateCurrentUser={(next) => {
                   setProfile(next);
                   saveUserProfile(next);
+                }}
+                onOpenFriendProfile={(usernameOrId) =>
+                  navigateToSection('public-profile', usernameOrId)
+                }
+                onCreateBookCopy={(sourceBook) => {
+                  if (books.length >= maxPersonalBooks) return false;
+                  const nowIso = new Date().toISOString();
+                  const copiedBook: Book = {
+                    ...JSON.parse(JSON.stringify(sourceBook)),
+                    id: `book_copy_${Date.now().toString(36)}`,
+                    title: `${sourceBook.title} (${prefs.locale === 'ar' ? 'نسخة' : 'Copy'})`,
+                    ownerId: profile.publicUserId,
+                    archived: false,
+                    createdAt: nowIso,
+                    updatedAt: nowIso,
+                  };
+                  setBooks(upsertBook(copiedBook));
+                  return true;
                 }}
               />
             ) : renderedSection === 'profile' ? (
@@ -680,6 +782,13 @@ export function ChessBookStudioApp() {
                   saveUserProfile(next);
                 }}
                 onOpenThemeEditor={() => setShowThemeEditor(true)}
+                onOpenBook={(bookId) => {
+                  setActiveBookId(bookId);
+                }}
+                onOpenLibrary={() => navigateToSection('library')}
+                onOpenPublicProfile={(usernameOrId) =>
+                  navigateToSection('public-profile', usernameOrId)
+                }
               />
             ) : renderedSection === 'mailbox' ? (
               <MailboxWorkspace
@@ -769,12 +878,14 @@ export function ChessBookStudioApp() {
                 onDeleteBook={handleDeleteBook}
               />
             )}
+            </Suspense>
           </div>
 
           <StudioBottomNav
             locale={prefs.locale}
             activeSection={renderedSection}
             onSelectSection={navigateToSection}
+            onPrefetchSection={prefetchSectionChunk}
           />
         </>
       )}
@@ -817,6 +928,12 @@ export function ChessBookStudioApp() {
             setActiveSection('home');
             window.history.replaceState({}, '', '/');
           }}
+        />
+      )}
+      {showIntro && (
+        <KnightIntroOverlay
+          locale={prefs.locale}
+          onComplete={() => setShowIntro(false)}
         />
       )}
     </div>

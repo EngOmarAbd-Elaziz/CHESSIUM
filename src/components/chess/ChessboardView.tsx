@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { ChessPieceSvg } from '@/components/chess/ChessPieceSvg';
 import {
   BOARD_THEMES,
@@ -36,7 +36,7 @@ interface ChessboardViewProps {
   mode?: 'play' | 'setup';
 }
 
-export function ChessboardView({
+export const ChessboardView = React.memo(function ChessboardView({
   fen,
   orientation = 'white',
   boardTheme = 'sage',
@@ -56,9 +56,23 @@ export function ChessboardView({
   mode = 'play',
 }: ChessboardViewProps) {
   const theme = BOARD_THEMES[boardTheme] ?? BOARD_THEMES.sage;
-  const pieces = parseFenPlacement(fen);
-  const files = orientation === 'white' ? [...FILES] : [...FILES].reverse();
-  const ranks = orientation === 'white' ? [...RANKS] : [...RANKS].reverse();
+  const pieces = useMemo(() => parseFenPlacement(fen), [fen]);
+  const files = useMemo(
+    () => (orientation === 'white' ? [...FILES] : [...FILES].reverse()),
+    [orientation]
+  );
+  const ranks = useMemo(
+    () => (orientation === 'white' ? [...RANKS] : [...RANKS].reverse()),
+    [orientation]
+  );
+  const legalTargetSet = useMemo(() => new Set(legalTargets), [legalTargets]);
+  const annotationBySquare = useMemo(() => {
+    const map = new Map<string, BoardAnnotation>();
+    for (const ann of annotations) {
+      map.set(ann.square, ann);
+    }
+    return map;
+  }, [annotations]);
 
   const [dragFrom, setDragFrom] = useState<string | null>(null);
   const [rightDragStart, setRightDragStart] = useState<string | null>(null);
@@ -67,7 +81,9 @@ export function ChessboardView({
     <div
       dir="ltr"
       onContextMenu={(e) => interactive && e.preventDefault()}
-      className="relative aspect-square w-full select-none overflow-hidden rounded-xs"
+      className={`relative aspect-square w-full select-none overflow-hidden rounded-xs ${
+        interactive ? 'touch-none' : 'touch-manipulation'
+      }`}
       style={{
         border: `2px solid ${theme.border}`,
       }}
@@ -80,10 +96,10 @@ export function ChessboardView({
             const isDark = (rIdx + cIdx) % 2 === 1;
             const piece = pieces[square];
             const isSelected = selectedSquare === square;
-            const isLegalTarget = legalTargets.includes(square);
+            const isLegalTarget = legalTargetSet.has(square);
             const isLastMove =
               lastMove && (lastMove.from === square || lastMove.to === square);
-            const ann = annotations.find((a) => a.square === square);
+            const ann = annotationBySquare.get(square);
 
             return (
               <div
@@ -252,4 +268,4 @@ export function ChessboardView({
       )}
     </div>
   );
-}
+});

@@ -16,7 +16,9 @@ import {
   Sparkles,
   Swords,
 } from 'lucide-react';
-import { ChessboardView } from '@/components/chess/ChessboardView';
+import { HeroOperaBoard } from '@/components/studio/HeroOperaBoard';
+import { RevealOnScroll } from '@/components/ui/RevealOnScroll';
+import { TiltCard } from '@/components/ui/TiltCard';
 import { StudioSection } from '@/components/studio/StudioHeader';
 import { Locale } from '@/types/studio';
 
@@ -25,6 +27,7 @@ interface HomepageProps {
   onNavigate: (section: StudioSection) => void;
   onOpenExampleBook: () => void;
   onCreateBook: () => void;
+  onReplayIntro?: () => void;
 }
 
 export function Homepage({
@@ -32,6 +35,7 @@ export function Homepage({
   onNavigate,
   onOpenExampleBook,
   onCreateBook,
+  onReplayIntro,
 }: HomepageProps) {
   const isAr = locale === 'ar';
 
@@ -46,10 +50,10 @@ export function Homepage({
     },
     {
       icon: <BookOpen className="h-5 w-5 text-[#355E4B]" />,
-      title: isAr ? 'كتاب الشطرنج الشخصي (A4)' : 'Personal Chess Book',
+      title: isAr ? 'كتاب الشطرنج الشخصي' : 'Personal Chess Book',
       desc: isAr
-        ? 'محرر كتب احترافي بمقاس A4 مع نصوص وجداول ورقع تفاعلية وتصدير PDF.'
-        : 'A4-accurate book editor with rich text, tables, boards, and PDF print.',
+        ? 'محرر كتب احترافي مع نصوص وجداول ورقع تفاعلية وتصدير PDF.'
+        : 'Editorial book studio with rich text, tables, live boards, and PDF export.',
       section: 'library' as StudioSection,
     },
     {
@@ -138,8 +142,8 @@ export function Homepage({
 
             <p className="max-w-2xl text-sm sm:text-base leading-relaxed text-[#CBD3DC]">
               {isAr
-                ? 'تجمع CHESSIUM بين التعليم المنهجي، وتأليف كتب الشطرنج بمقاس A4، والرقعة التفاعلية، وتحليل المباريات، ومكتبة المصادر، والذكاء الاصطناعي الشخصي في بيئة واحدة متكاملة.'
-                : 'CHESSIUM brings structured chess education, personal A4 chess books, interactive boards, game analysis, curated resources, Elo bots, and Personal Chess AI together in one focused platform.'}
+                ? 'تجمع CHESSIUM بين التعليم المنهجي، وتأليف كتب الشطرنج، والرقعة التفاعلية، وتحليل المباريات، ومكتبة المصادر، والذكاء الاصطناعي الشخصي في بيئة واحدة متكاملة.'
+                : 'CHESSIUM brings structured chess education, personal chess books, interactive boards, game analysis, curated resources, Elo bots, and Personal Chess AI together in one focused platform.'}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -167,33 +171,7 @@ export function Homepage({
 
           {/* Interactive Chessboard Hero Visual */}
           <div className="lg:col-span-5">
-            <div className="mx-auto max-w-sm rounded-2xl border border-white/15 bg-[#122033]/90 p-5 shadow-2xl backdrop-blur-sm">
-              <div className="mb-3 flex items-center justify-between text-[11px] text-[#CBD3DC]">
-                <span className="font-semibold uppercase tracking-widest text-[#D4AF61]">
-                  {isAr ? 'معاينة تفاعلية · مباراة الأوبرا' : 'Interactive Study · Opera Game'}
-                </span>
-                <span className="font-mono">17.Rd8#</span>
-              </div>
-              <ChessboardView
-                fen="1n1Rkb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2K5 b k - 1 17"
-                orientation="white"
-                boardTheme="sage"
-                pieceSet="classic"
-                showCoordinates
-                arrows={[{ from: 'd8', to: 'e8', color: '#C59B43' }]}
-                annotations={[{ square: 'e8', type: 'highlight', color: '#B84A39' }]}
-              />
-              <div className="mt-3 flex items-center justify-between text-xs text-[#CBD3DC]">
-                <span>Morphy vs. Allies (1858)</span>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('chess-lab')}
-                  className="font-semibold text-[#D4AF61] hover:underline"
-                >
-                  {isAr ? 'افتح في المختبر ←' : 'Open in Chess Lab →'}
-                </button>
-              </div>
-            </div>
+            <HeroOperaBoard locale={locale} onNavigate={onNavigate} />
           </div>
         </div>
       </section>
@@ -212,28 +190,31 @@ export function Homepage({
           <p className="text-sm studio-text-muted">
             {isAr
               ? 'صُممت CHESSIUM لتجمع أدوات الدراسة والتحليل والتأليف واللعب في مكان واحد مترابط.'
-              : 'Every module in CHESSIUM connects seamlessly—from analyzing an opening in Chess Lab to publishing it in your personal A4 chess book.'}
+              : 'Every module in CHESSIUM connects seamlessly—from analyzing an opening in Chess Lab to publishing it in your personal chess book.'}
           </p>
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {capabilities.map((cap, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => onNavigate(cap.section)}
-              className="group flex flex-col items-start rounded-2xl border studio-border studio-surface p-6 text-start shadow-2xs transition-all hover:-translate-y-0.5 hover:border-[#C59B43] hover:shadow-md"
-            >
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl studio-surface-muted border studio-border">
-                {cap.icon}
-              </div>
-              <h3 className="mt-4 font-serif text-lg font-semibold group-hover:text-[#355E4B]">
-                {cap.title}
-              </h3>
-              <p className="mt-1.5 text-xs leading-relaxed studio-text-muted">
-                {cap.desc}
-              </p>
-            </button>
+            <RevealOnScroll key={idx} delayMs={(idx % 3) * 70}>
+              <TiltCard className="h-full rounded-2xl border studio-border studio-surface shadow-2xs hover:border-[#C59B43]">
+                <button
+                  type="button"
+                  onClick={() => onNavigate(cap.section)}
+                  className="group flex h-full w-full flex-col items-start rounded-2xl p-6 text-start focus-visible:outline-none"
+                >
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl studio-surface-muted border studio-border">
+                    {cap.icon}
+                  </div>
+                  <h3 className="mt-4 font-serif text-lg font-semibold group-hover:text-[#355E4B]">
+                    {cap.title}
+                  </h3>
+                  <p className="mt-1.5 text-xs leading-relaxed studio-text-muted">
+                    {cap.desc}
+                  </p>
+                </button>
+              </TiltCard>
+            </RevealOnScroll>
           ))}
         </div>
       </section>
@@ -296,7 +277,7 @@ export function Homepage({
           </div>
 
           <div className="lg:col-span-6">
-            <div className="overflow-hidden rounded-2xl border studio-border shadow-xl">
+            <div className="chessium-shine-surface rounded-2xl border studio-border shadow-xl">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/assets/brand/chessium/brand-artwork/chessium-hero-artwork.png"
@@ -338,7 +319,7 @@ export function Homepage({
               <p className="text-sm leading-relaxed studio-text-muted">
                 {isAr
                   ? 'مهندس برمجيات مهتم بتطوير البرمجيات الحديثة وتقنيات التعليم والذكاء الاصطناعي. أنشأ منصة CHESSIUM لتوفير بيئة هادئة ومنظمة تجمع بين دراسة الشطرنج وتأليف الكتب وأدوات التحليل في تجربة واحدة متكاملة.'
-                  : 'I am a software engineer passionate about software architecture, educational tools, and chess. I created CHESSIUM to bring structured chess learning, A4 book authoring, game analysis, and personal AI assistance together into one cohesive platform.'}
+                  : 'I am a software engineer passionate about software architecture, educational tools, and chess. I created CHESSIUM to bring structured chess learning, chess book authoring, game analysis, and personal AI assistance together into one cohesive platform.'}
               </p>
 
               <div className="flex flex-wrap items-center gap-3 pt-3">
@@ -450,6 +431,15 @@ export function Homepage({
               >
                 GitHub
               </a>
+              {onReplayIntro && (
+                <button
+                  type="button"
+                  onClick={onReplayIntro}
+                  className="text-[#C59B43] hover:underline"
+                >
+                  {isAr ? 'إعادة عرض المقدمة' : 'Replay Intro'}
+                </button>
+              )}
             </div>
           </div>
         </div>
