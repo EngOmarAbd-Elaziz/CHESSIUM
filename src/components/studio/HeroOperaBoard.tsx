@@ -86,6 +86,7 @@ export function HeroOperaBoard({ locale, onNavigate }: HeroOperaBoardProps) {
   const [plyIndex, setPlyIndex] = useState(0);
   const [hovered, setHovered] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [boardVisible, setBoardVisible] = useState(false);
   const reducedMotion = useSyncExternalStore(
     (onStoreChange) => {
       if (typeof window === 'undefined') return () => {};
@@ -119,6 +120,36 @@ export function HeroOperaBoard({ locale, onNavigate }: HeroOperaBoardProps) {
       window.matchMedia('(hover: hover)').matches,
     () => false
   );
+
+  const touchInput = useSyncExternalStore(
+    (onStoreChange) => {
+      if (typeof window === 'undefined') return () => {};
+      const hoverQuery = window.matchMedia('(hover: none)');
+      const pointerQuery = window.matchMedia('(pointer: coarse)');
+      hoverQuery.addEventListener('change', onStoreChange);
+      pointerQuery.addEventListener('change', onStoreChange);
+      return () => {
+        hoverQuery.removeEventListener('change', onStoreChange);
+        pointerQuery.removeEventListener('change', onStoreChange);
+      };
+    },
+    () =>
+      typeof window !== 'undefined' &&
+      window.matchMedia('(hover: none)').matches &&
+      window.matchMedia('(pointer: coarse)').matches,
+    () => false
+  );
+
+  useEffect(() => {
+    const element = outerRef.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setBoardVisible(entry.isIntersecting && entry.intersectionRatio >= 0.15),
+      { threshold: [0, 0.15] }
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   const startTiltLoop = useCallback(() => {
     if (rafRef.current !== null) return;
@@ -175,7 +206,7 @@ export function HeroOperaBoard({ locale, onNavigate }: HeroOperaBoardProps) {
   };
 
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || touchInput) return;
     const interval = window.setInterval(() => {
       setPlyIndex((prev) => {
         if (prev >= steps.length - 1) {
@@ -188,7 +219,25 @@ export function HeroOperaBoard({ locale, onNavigate }: HeroOperaBoardProps) {
     }, reducedMotion ? 600 : 145);
 
     return () => window.clearInterval(interval);
-  }, [playing, steps.length, reducedMotion]);
+  }, [playing, steps.length, reducedMotion, touchInput]);
+
+  useEffect(() => {
+    if (!touchInput || !boardVisible || reducedMotion) return;
+
+    let timeout: number;
+    const advance = () => {
+      if (plyIndex >= steps.length - 1) {
+        timeout = window.setTimeout(() => {
+          cycleDoneRef.current = false;
+          setPlyIndex(0);
+        }, 700);
+        return;
+      }
+      timeout = window.setTimeout(() => setPlyIndex((prev) => prev + 1), 145);
+    };
+    advance();
+    return () => window.clearTimeout(timeout);
+  }, [touchInput, boardVisible, reducedMotion, plyIndex, steps.length]);
 
   const handleMouseEnter = () => {
     setHovered(true);
@@ -261,9 +310,6 @@ export function HeroOperaBoard({ locale, onNavigate }: HeroOperaBoardProps) {
             {isAr ? 'مباراة الأوبرا · مرّر للتشغيل' : 'Opera Game · Hover to Play'}
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-[#FFFDF8]">
-              {current.label}
-            </span>
             <button
               type="button"
               onClick={handleTouchOrClickToggle}
