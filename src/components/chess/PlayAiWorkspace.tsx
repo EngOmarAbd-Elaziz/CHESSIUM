@@ -413,7 +413,7 @@ export function PlayAiWorkspace({
     : [];
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 sm:px-6 py-8 space-y-6">
+    <main className="mx-auto w-full max-w-7xl overflow-x-hidden px-3 sm:px-6 py-4 sm:py-8 space-y-5 sm:space-y-6">
       {/* Header + Player Elo Banner */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>

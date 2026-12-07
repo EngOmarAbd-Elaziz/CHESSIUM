@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ArrowRight,
   Award,
@@ -17,6 +17,7 @@ import {
   Swords,
 } from 'lucide-react';
 import { HeroOperaBoard } from '@/components/studio/HeroOperaBoard';
+import { InteractiveChessBackground } from '@/components/studio/InteractiveChessBackground';
 import { RevealOnScroll } from '@/components/ui/RevealOnScroll';
 import { TiltCard } from '@/components/ui/TiltCard';
 import { StudioSection } from '@/components/studio/StudioHeader';
@@ -38,6 +39,43 @@ export function Homepage({
   onReplayIntro,
 }: HomepageProps) {
   const isAr = locale === 'ar';
+  const [heroVideoError, setHeroVideoError] = useState(false);
+  const heroSectionRef = useRef<HTMLElement>(null);
+  const heroVideoRef = useRef<HTMLVideoElement>(null);
+  const reducedMotion = useSyncExternalStore(
+    (onStoreChange) => {
+      if (typeof window === 'undefined') return () => {};
+      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      mq.addEventListener('change', onStoreChange);
+      return () => mq.removeEventListener('change', onStoreChange);
+    },
+    () =>
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    () => false
+  );
+
+  useEffect(() => {
+    if (reducedMotion || heroVideoError) return;
+    const heroEl = heroSectionRef.current;
+    const videoEl = heroVideoRef.current;
+    if (!heroEl || !videoEl || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (entry.isIntersecting) {
+          void videoEl.play().catch(() => undefined);
+        } else {
+          videoEl.pause();
+        }
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(heroEl);
+    return () => observer.disconnect();
+  }, [heroVideoError, reducedMotion]);
 
   const capabilities = [
     {
@@ -115,15 +153,39 @@ export function Homepage({
   ];
 
   return (
-    <div className="w-full">
+    <div className="relative w-full select-none overflow-x-hidden">
+      <InteractiveChessBackground />
       {/* A. HERO SECTION */}
-      <section className="relative overflow-hidden bg-[#0B1626] text-[#FAF7F0] border-b border-[#1E2E44]">
+      <section
+        ref={heroSectionRef}
+        className="relative z-10 overflow-hidden bg-[#0B1626] text-[#FAF7F0] border-b border-[#1E2E44]"
+      >
+        {!reducedMotion && !heroVideoError && (
+          <video
+            ref={heroVideoRef}
+            autoPlay
+            loop
+            muted
+            playsInline
+            preload="metadata"
+            poster="/assets/brand/chessium/chessium-hero-artwork.png"
+            onError={() => setHeroVideoError(true)}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-15"
+          >
+            <source src="/assets/brand/chessium/chessium-hero-loop.mp4" type="video/mp4" />
+          </video>
+        )}
         <div
           className="pointer-events-none absolute inset-0 opacity-25"
           style={{
             backgroundImage:
               'radial-gradient(circle at 80% 20%, #C59B43 0%, transparent 45%), radial-gradient(circle at 15% 85%, #355E4B 0%, transparent 45%)',
           }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0B1626]/45 via-transparent to-[#0B1626]/75"
         />
         <div className="relative mx-auto grid max-w-7xl gap-10 px-4 sm:px-6 py-14 sm:py-20 lg:grid-cols-12 lg:items-center">
           <div className="lg:col-span-7 space-y-6">

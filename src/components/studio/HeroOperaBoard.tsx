@@ -1,10 +1,16 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Chess } from 'chess.js';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import { ChessboardView } from '@/components/chess/ChessboardView';
 import { StudioSection } from '@/components/studio/StudioHeader';
+import {
+  computeHeroBoardTiltTarget,
+  HERO_TILT_REST,
+  HeroBoardTiltState,
+  stepHeroTiltLerp,
+} from '@/lib/tiltMath';
 import { BoardAnnotation, BoardArrow, Locale } from '@/types/studio';
 
 interface OperaStep {
@@ -93,6 +99,80 @@ export function HeroOperaBoard({ locale, onNavigate }: HeroOperaBoardProps) {
     () => false
   );
   const cycleDoneRef = useRef(false);
+  const outerRef = useRef<HTMLDivElement>(null);
+  const tiltCardRef = useRef<HTMLDivElement>(null);
+  const sheenRef = useRef<HTMLDivElement>(null);
+  const tiltCurrentRef = useRef<HeroBoardTiltState>({ ...HERO_TILT_REST });
+  const tiltTargetRef = useRef<HeroBoardTiltState>({ ...HERO_TILT_REST });
+  const rafRef = useRef<number | null>(null);
+
+  const finePointer = useSyncExternalStore(
+    (onStoreChange) => {
+      if (typeof window === 'undefined') return () => {};
+      const mq = window.matchMedia('(pointer: fine)');
+      mq.addEventListener('change', onStoreChange);
+      return () => mq.removeEventListener('change', onStoreChange);
+    },
+    () =>
+      typeof window !== 'undefined' &&
+      window.matchMedia('(pointer: fine)').matches &&
+      window.matchMedia('(hover: hover)').matches,
+    () => false
+  );
+
+  const startTiltLoop = useCallback(() => {
+    if (rafRef.current !== null) return;
+    const tick = () => {
+      const { next, settled } = stepHeroTiltLerp(
+        tiltCurrentRef.current,
+        tiltTargetRef.current,
+        0.14
+      );
+      tiltCurrentRef.current = next;
+
+      if (tiltCardRef.current) {
+        tiltCardRef.current.style.transform = `perspective(960px) rotateX(${next.rx.toFixed(2)}deg) rotateY(${next.ry.toFixed(2)}deg) translate3d(${next.tx.toFixed(2)}px, ${next.ty.toFixed(2)}px, 0)`;
+      }
+      if (sheenRef.current) {
+        const active = Math.abs(next.rx) > 0.05 || Math.abs(next.ry) > 0.05;
+        sheenRef.current.style.opacity = active ? '1' : '0';
+        sheenRef.current.style.background = `radial-gradient(320px circle at ${next.gx.toFixed(1)}% ${next.gy.toFixed(1)}%, rgba(212, 175, 97, 0.16), transparent 65%)`;
+      }
+
+      if (settled) {
+        rafRef.current = null;
+        return;
+      }
+      rafRef.current = window.requestAnimationFrame(tick);
+    };
+    rafRef.current = window.requestAnimationFrame(tick);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, []);
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (reducedMotion || !finePointer || e.pointerType === 'touch' || !outerRef.current) {
+      return;
+    }
+    const rect = outerRef.current.getBoundingClientRect();
+    tiltTargetRef.current = computeHeroBoardTiltTarget(e.clientX, e.clientY, rect, 7, 6);
+    startTiltLoop();
+  };
+
+  const handlePointerLeave = () => {
+    setHovered(false);
+    setPlaying(false);
+    if (!reducedMotion && finePointer) {
+      tiltTargetRef.current = { ...HERO_TILT_REST };
+      startTiltLoop();
+    }
+  };
 
   useEffect(() => {
     if (!playing) return;
@@ -105,7 +185,7 @@ export function HeroOperaBoard({ locale, onNavigate }: HeroOperaBoardProps) {
         }
         return prev + 1;
       });
-    }, reducedMotion ? 900 : 620);
+    }, reducedMotion ? 600 : 145);
 
     return () => window.clearInterval(interval);
   }, [playing, steps.length, reducedMotion]);
@@ -118,12 +198,6 @@ export function HeroOperaBoard({ locale, onNavigate }: HeroOperaBoardProps) {
       setPlyIndex(0);
     }
     setPlaying(true);
-  };
-
-  const handleMouseLeave = () => {
-    setHovered(false);
-    // Pause immediately at the last reached move without resetting
-    setPlaying(false);
   };
 
   const handleTouchOrClickToggle = () => {
@@ -159,25 +233,29 @@ export function HeroOperaBoard({ locale, onNavigate }: HeroOperaBoardProps) {
 
   return (
     <div
+      ref={outerRef}
       onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
+      onPointerMove={handlePointerMove}
+      onMouseLeave={handlePointerLeave}
       className="mx-auto max-w-sm"
-      style={{ perspective: '960px' }}
     >
+      {/* Independent 3D Mouse-Tracking Tilt Layer (never conflicts with match animation) */}
       <div
-        className={`rounded-2xl border p-4 sm:p-5 backdrop-blur-sm transition-all duration-500 ease-out ${
+        ref={tiltCardRef}
+        className={`relative overflow-hidden rounded-2xl border p-4 sm:p-5 backdrop-blur-sm transition-[border-color,box-shadow,background-color] duration-300 ${
           hovered && !reducedMotion
-            ? 'border-[#C59B43]/60 bg-[#122033]/95 shadow-[0_24px_60px_rgba(0,0,0,0.55)]'
+            ? 'border-[#C59B43]/60 bg-[#122033]/95 shadow-[0_26px_64px_rgba(0,0,0,0.58)]'
             : 'border-white/15 bg-[#122033]/90 shadow-2xl'
         }`}
-        style={
-          hovered && !reducedMotion
-            ? {
-                transform: 'rotateX(2.5deg) rotateY(-3deg) translateY(-4px) scale(1.015)',
-              }
-            : { transform: 'rotateX(0deg) rotateY(0deg) translateY(0) scale(1)' }
-        }
+        style={{ willChange: finePointer && !reducedMotion ? 'transform' : undefined }}
       >
+        {/* Dynamic Cursor Lighting / Specular Sheen Layer */}
+        <div
+          ref={sheenRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 transition-opacity duration-200"
+          style={{ opacity: 0 }}
+        />
         <div className="mb-3 flex items-center justify-between gap-2 text-[11px] text-[#CBD3DC]">
           <span className="truncate font-semibold uppercase tracking-widest text-[#D4AF61]">
             {isAr ? 'مباراة الأوبرا · مرّر للتشغيل' : 'Opera Game · Hover to Play'}

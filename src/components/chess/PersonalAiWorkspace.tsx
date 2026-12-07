@@ -13,6 +13,7 @@ import {
   Film,
   Flag,
   MessageSquare,
+  PanelLeft,
   Pause,
   Play,
   Plus,
@@ -20,6 +21,7 @@ import {
   Send,
   Sparkles,
   Trash2,
+  X,
 } from 'lucide-react';
 import { ChessboardView } from '@/components/chess/ChessboardView';
 import {
@@ -84,6 +86,19 @@ export function PersonalAiWorkspace({
     conversations[0]?.id ?? ''
   );
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileDrawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMobileDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileDrawerOpen]);
   const [mode, setMode] = useState<Exclude<PersonalAiMode, 'play'>>('chat');
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -890,10 +905,10 @@ export function PersonalAiWorkspace({
 
       <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-12 items-stretch">
           {/* Left + Center: Visually Connected Conversations Sidebar + Chat Workspace */}
-          <div className={`${mobilePane === 'chat' ? 'flex' : 'hidden lg:flex'} lg:col-span-7 min-h-[480px] lg:min-h-0 overflow-hidden rounded-2xl border studio-border studio-surface shadow-xs`}>
-            {/* Collapsible Conversations Sidebar */}
+          <div className={`${mobilePane === 'chat' ? 'flex' : 'hidden lg:flex'} relative lg:col-span-7 h-[calc(100dvh-11.5rem)] min-h-[380px] lg:h-auto lg:min-h-0 min-w-0 overflow-hidden rounded-2xl border studio-border studio-surface shadow-xs`}>
+            {/* Desktop Collapsible Conversations Sidebar (hidden on mobile < lg) */}
             <aside
-              className={`flex flex-col border-e studio-border studio-surface-muted transition-all duration-200 ${
+              className={`hidden lg:flex flex-col border-e studio-border studio-surface-muted transition-all duration-200 ${
                 sidebarOpen ? 'w-60 shrink-0' : 'w-11 shrink-0 items-center'
               }`}
             >
@@ -1000,31 +1015,119 @@ export function PersonalAiWorkspace({
               )}
             </aside>
 
+            {/* Mobile Conversations Overlay Drawer (< lg, closed by default, constrained inside chat area) */}
+            {mobileDrawerOpen && (
+              <div
+                className="absolute inset-0 z-30 flex lg:hidden bg-black/45 backdrop-blur-[1px]"
+                role="dialog"
+                aria-modal="true"
+                aria-label={isAr ? 'المحادثات' : 'Conversations'}
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setMobileDrawerOpen(false);
+                }}
+              >
+                <div className="flex h-full min-h-0 w-[min(82%,280px)] flex-col border-e studio-border studio-surface shadow-2xl">
+                  <div className="flex items-center justify-between border-b studio-border p-3">
+                    <span className="text-xs font-semibold">
+                      {isAr ? 'المحادثات' : 'Conversations'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          createConversation(mode);
+                          setMobileDrawerOpen(false);
+                        }}
+                        title={isAr ? 'محادثة جديدة' : 'New Conversation'}
+                        className="rounded-lg bg-[#1C221E] p-1.5 text-[#FAF7F0]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMobileDrawerOpen(false)}
+                        aria-label={isAr ? 'إغلاق' : 'Close'}
+                        className="rounded-lg p-1.5 studio-text-muted hover:bg-black/5"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
+                    {conversations.length === 0 ? (
+                      <p className="py-8 text-center text-xs studio-text-muted">
+                        {isAr ? 'لا توجد محادثات بعد.' : 'No saved sessions yet.'}
+                      </p>
+                    ) : (
+                      conversations.map((conv) => (
+                        <div
+                          key={conv.id}
+                          onClick={() => {
+                            setActiveConvId(conv.id);
+                            setMobileDrawerOpen(false);
+                          }}
+                          className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs cursor-pointer transition-colors ${
+                            activeConv?.id === conv.id
+                              ? 'bg-[#355E4B]/15 font-semibold'
+                              : 'hover:bg-black/5'
+                          }`}
+                        >
+                          <span className="truncate flex-1">{conv.title}</span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteConversation(conv.id);
+                            }}
+                            aria-label={isAr ? 'حذف' : 'Delete'}
+                            className="rounded p-1 text-red-500 hover:bg-red-500/10"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Connected Chat Workspace */}
-            <section className="flex-1 flex flex-col p-4 space-y-3 min-w-0">
-              {/* 3 Chat Modes: Chat, Coach, Analyst (Play is underneath the chessboard) */}
-              <div className="flex gap-1 rounded-xl studio-surface-muted border studio-border p-1">
-                {(
-                  [
-                    ['chat', isAr ? 'محادثة' : 'Chat', MessageSquare],
-                    ['coach', isAr ? 'مدرب' : 'Coach', Sparkles],
-                    ['analyst', isAr ? 'محلل' : 'Analyst', Brain],
-                  ] as const
-                ).map(([mId, label, Icon]) => (
-                  <button
-                    key={mId}
-                    type="button"
-                    onClick={() => setMode(mId)}
-                    className={`flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
-                      mode === mId
-                        ? 'bg-[#1C221E] text-[#FAF7F0]'
-                        : 'studio-text-muted hover:opacity-85'
-                    }`}
-                  >
-                    <Icon className="h-3.5 w-3.5" />
-                    <span>{label}</span>
-                  </button>
-                ))}
+            <section className="flex-1 flex flex-col p-2.5 sm:p-4 space-y-2.5 sm:space-y-3 min-w-0">
+              {/* Mobile Conversation Drawer Button + 3 Chat Modes */}
+              <div className="flex items-center gap-1.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setMobileDrawerOpen(true)}
+                  aria-label={isAr ? 'فتح قائمة المحادثات' : 'Open conversations'}
+                  className="lg:hidden inline-flex shrink-0 items-center gap-1.5 rounded-xl border studio-border studio-surface-muted px-2.5 py-1.5 text-xs font-medium"
+                >
+                  <PanelLeft className="h-4 w-4 text-[#C59B43]" />
+                  <span className="hidden sm:inline">{isAr ? 'المحادثات' : 'Chats'}</span>
+                </button>
+                <div className="flex flex-1 min-w-0 gap-1 rounded-xl studio-surface-muted border studio-border p-1">
+                  {(
+                    [
+                      ['chat', isAr ? 'محادثة' : 'Chat', MessageSquare],
+                      ['coach', isAr ? 'مدرب' : 'Coach', Sparkles],
+                      ['analyst', isAr ? 'محلل' : 'Analyst', Brain],
+                    ] as const
+                  ).map(([mId, label, Icon]) => (
+                    <button
+                      key={mId}
+                      type="button"
+                      onClick={() => setMode(mId)}
+                      className={`flex-1 inline-flex items-center justify-center gap-1 sm:gap-1.5 rounded-lg px-2 sm:px-3 py-1.5 text-xs font-medium transition-colors ${
+                        mode === mId
+                          ? 'bg-[#1C221E] text-[#FAF7F0]'
+                          : 'studio-text-muted hover:opacity-85'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
 
               {gatewayError && (
@@ -1224,13 +1327,13 @@ export function PersonalAiWorkspace({
                 {activeConv?.messages.map((msg) => (
                   <div
                     key={msg.id}
-                    className={`rounded-xl p-3 text-xs leading-relaxed ${
+                    className={`max-w-full overflow-x-auto break-words rounded-xl p-3 text-xs leading-relaxed ${
                       msg.role === 'user'
-                        ? 'ms-6 bg-[#1C221E] text-[#FAF7F0]'
-                        : 'me-6 studio-surface-muted border studio-border'
+                        ? 'ms-4 sm:ms-6 bg-[#1C221E] text-[#FAF7F0]'
+                        : 'me-4 sm:me-6 studio-surface-muted border studio-border'
                     }`}
                   >
-                    <div className="whitespace-pre-wrap">{msg.content}</div>
+                    <div className="whitespace-pre-wrap break-words">{msg.content}</div>
                   </div>
                 ))}
                 {pendingPostGameOffer && (

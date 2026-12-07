@@ -6,6 +6,7 @@ import { EmailSentModal, EmailSentModalState } from '@/components/ui/EmailSentMo
 import { ModalPortal } from '@/components/ui/ModalPortal';
 import { useOverlayLock } from '@/components/ui/OverlayProvider';
 import { getSupabaseBrowserClient } from '@/lib/supabase/browser';
+import { unenrollUnverifiedTotpFactors } from '@/lib/supabase/mfa-lifecycle';
 import { Locale } from '@/types/studio';
 
 function DialogFrame({
@@ -420,6 +421,9 @@ export function EmailChangeDialog({
       if (!res.ok) throw new Error(data.error || 'OTP verification failed.');
       await getSupabaseBrowserClient().auth.refreshSession().catch(() => undefined);
       setStep('done');
+      window.setTimeout(() => {
+        onClose();
+      }, 900);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'OTP verification failed.');
     } finally {
@@ -669,11 +673,15 @@ export function PasswordChangeDialog({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not update your password.');
+      await getSupabaseBrowserClient().auth.refreshSession().catch(() => undefined);
       setCurrentPassword('');
       setAccountId('');
       setPassword('');
       setConfirmation('');
       setMessage(isAr ? 'تم تحديث كلمة المرور بنجاح.' : 'Your password was updated.');
+      window.setTimeout(() => {
+        onClose();
+      }, 900);
     } catch (reason) {
       setError(
         reason instanceof Error
@@ -835,7 +843,14 @@ export function MfaSettingsDialog({
     setError('');
     setMessage('');
     try {
-      const { data, error: enrollError } = await getSupabaseBrowserClient().auth.mfa.enroll({
+      const supabase = getSupabaseBrowserClient();
+      const { data: existingData } = await supabase.auth.mfa.listFactors();
+      if (existingData?.totp?.length) {
+        await unenrollUnverifiedTotpFactors(existingData.totp, async (factorId) => {
+          await supabase.auth.mfa.unenroll({ factorId });
+        });
+      }
+      const { data, error: enrollError } = await supabase.auth.mfa.enroll({
         factorType: 'totp',
         friendlyName: 'CHESSIUM authenticator',
       });
@@ -846,6 +861,27 @@ export function MfaSettingsDialog({
     } finally {
       setPending(false);
     }
+  };
+
+  const abandonPendingEnrollment = async () => {
+    const pendingId = setup?.id;
+    setSetup(null);
+    setCode('');
+    if (pendingId) {
+      const supabase = getSupabaseBrowserClient();
+      await supabase.auth.mfa.unenroll({ factorId: pendingId }).catch(() => undefined);
+      await refresh().catch(() => undefined);
+    }
+  };
+
+  const handleCloseMfaDialog = () => {
+    if (setup?.id) {
+      const pendingId = setup.id;
+      setSetup(null);
+      setCode('');
+      void getSupabaseBrowserClient().auth.mfa.unenroll({ factorId: pendingId }).catch(() => undefined);
+    }
+    onClose();
   };
 
   const confirm = async (event: FormEvent<HTMLFormElement>) => {
@@ -908,7 +944,7 @@ export function MfaSettingsDialog({
       id="mfa-settings"
       isAr={isAr}
       title={isAr ? 'المصادقة الثنائية' : 'Two-factor authentication'}
-      onClose={onClose}
+      onClose={handleCloseMfaDialog}
     >
       {loading ? (
         <p className="text-sm studio-text-muted">
@@ -979,15 +1015,25 @@ export function MfaSettingsDialog({
                   className="w-full rounded-xl border px-3 py-2.5"
                 />
               </label>
-              <button
-                type="submit"
-                disabled={pending}
-                className="rounded-xl bg-[#355E4B] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
-              >
-                {pending
-                  ? isAr ? 'جارٍ التحقق…' : 'Verifying…'
-                  : isAr ? 'تحقق وفعّل' : 'Verify and enable'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={pending}
+                  className="rounded-xl bg-[#355E4B] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
+                >
+                  {pending
+                    ? isAr ? 'جارٍ التحقق…' : 'Verifying…'
+                    : isAr ? 'تحقق وفعّل' : 'Verify and enable'}
+                </button>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => void abandonPendingEnrollment()}
+                  className="rounded-xl border studio-border px-3.5 py-2 text-sm font-medium studio-text-muted hover:border-[#C59B43]"
+                >
+                  {isAr ? 'إلغاء الإعداد' : 'Cancel setup'}
+                </button>
+              </div>
             </form>
           ) : (
             <button

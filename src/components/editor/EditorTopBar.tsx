@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -9,11 +9,13 @@ import {
   Loader2,
   Magnet,
   Maximize2,
+  Menu,
   Palette,
   Printer,
   Redo2,
   Ruler,
   Undo2,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -69,9 +71,24 @@ export function EditorTopBar({
 }: EditorTopBarProps) {
   const t = UI_STRINGS[locale];
   const isAr = locale === 'ar';
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!mobileToolsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMobileToolsOpen(false);
+        menuBtnRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileToolsOpen]);
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between border-b border-[#2D3631] bg-[#1C221E] px-4 text-[#FAF7F0]">
+    <header className="relative flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#2D3631] bg-[#1C221E] px-2.5 sm:px-4 text-[#FAF7F0]">
       {/* Left: Brand Symbol + Back + Title + Save Status */}
       <div className="flex items-center gap-3 min-w-0">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -210,13 +227,13 @@ export function EditorTopBar({
         </div>
       </div>
 
-      {/* Right: Print PDF, Theme & Locale toggles */}
+      {/* Right: Print PDF, Theme & Locale toggles on md+, Hamburger menu on < md */}
       <div className="flex items-center gap-1.5 sm:gap-2">
         <button
           type="button"
           onClick={onOpenPrintExport}
           title={isAr ? 'تصدير PDF / طباعة' : 'Export & Print A4 PDF'}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#355E4B] px-2.5 py-1.5 text-xs font-semibold text-white hover:opacity-95"
+          className="hidden md:inline-flex items-center gap-1.5 rounded-lg bg-[#355E4B] px-2.5 py-1.5 text-xs font-semibold text-white hover:opacity-95"
         >
           <Printer className="h-3.5 w-3.5" />
           <span className="hidden md:inline">PDF</span>
@@ -226,7 +243,7 @@ export function EditorTopBar({
           type="button"
           onClick={onOpenThemeEditor}
           title={isAr ? 'المظهر' : 'Themes'}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#36403A] bg-[#262E29] px-2.5 py-1.5 text-xs font-medium text-[#E8E2D5] hover:border-[#C59B43]"
+          className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-[#36403A] bg-[#262E29] px-2.5 py-1.5 text-xs font-medium text-[#E8E2D5] hover:border-[#C59B43]"
         >
           <Palette className="h-3.5 w-3.5 text-[#D4AF61]" />
         </button>
@@ -234,12 +251,98 @@ export function EditorTopBar({
         <button
           type="button"
           onClick={onToggleLocale}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-[#36403A] bg-[#262E29] px-2.5 py-1.5 text-xs font-medium text-[#E8E2D5] hover:border-[#C59B43]"
+          className="hidden md:inline-flex items-center gap-1.5 rounded-lg border border-[#36403A] bg-[#262E29] px-2.5 py-1.5 text-xs font-medium text-[#E8E2D5] hover:border-[#C59B43]"
         >
           <Globe className="h-3.5 w-3.5 text-[#D4AF61]" />
           <span className="hidden sm:inline">{t.languageLabel}</span>
         </button>
+
+        <button
+          ref={menuBtnRef}
+          type="button"
+          onClick={() => setMobileToolsOpen((v) => !v)}
+          aria-expanded={mobileToolsOpen}
+          aria-label={isAr ? 'أدوات المحرر' : 'Editor tools menu'}
+          className="md:hidden inline-flex items-center justify-center rounded-lg border border-[#36403A] bg-[#262E29] p-1.5 text-[#E8E2D5]"
+        >
+          {mobileToolsOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+        </button>
       </div>
+
+      {mobileToolsOpen && (
+        <div
+          dir={isAr ? 'rtl' : 'ltr'}
+          className="md:hidden absolute inset-x-2 top-14 z-50 mt-1 rounded-xl border border-[#36403A] bg-[#1C221E] p-3 shadow-2xl space-y-2.5"
+        >
+          <div className="grid grid-cols-3 gap-1.5 text-[11px]">
+            <button
+              type="button"
+              onClick={onToggleMargins}
+              className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-2 ${
+                showMargins ? 'bg-[#355E4B] text-white' : 'bg-[#262E29] text-[#B8B4AA]'
+              }`}
+            >
+              <Ruler className="h-3.5 w-3.5" />
+              <span>{t.marginsToggle}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleGrid}
+              className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-2 ${
+                showGrid ? 'bg-[#355E4B] text-white' : 'bg-[#262E29] text-[#B8B4AA]'
+              }`}
+            >
+              <Grid3X3 className="h-3.5 w-3.5" />
+              <span>{t.gridToggle}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleGuides}
+              className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-2 ${
+                showGuides ? 'bg-[#355E4B] text-white' : 'bg-[#262E29] text-[#B8B4AA]'
+              }`}
+            >
+              <Magnet className="h-3.5 w-3.5" />
+              <span>{t.guidesToggle}</span>
+            </button>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileToolsOpen(false);
+                onOpenPrintExport();
+              }}
+              className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#355E4B] px-2 py-2 font-semibold text-white"
+            >
+              <Printer className="h-3.5 w-3.5" />
+              <span>PDF</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileToolsOpen(false);
+                onOpenThemeEditor();
+              }}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#36403A] bg-[#262E29] px-2 py-2 text-[#E8E2D5]"
+            >
+              <Palette className="h-3.5 w-3.5 text-[#D4AF61]" />
+              <span>{isAr ? 'المظهر' : 'Themes'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileToolsOpen(false);
+                onToggleLocale();
+              }}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-[#36403A] bg-[#262E29] px-2 py-2 text-[#E8E2D5]"
+            >
+              <Globe className="h-3.5 w-3.5 text-[#D4AF61]" />
+              <span>{t.languageLabel}</span>
+            </button>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

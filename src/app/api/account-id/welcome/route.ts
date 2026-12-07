@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { withEmailIdempotency } from '@/lib/email/idempotency';
 import { sendChessiumEmail } from '@/lib/email/send-email';
 import { buildAccountIdEmail } from '@/lib/email/templates/account-id';
 import { getAuthenticatedSupabase } from '@/lib/supabase/require-user';
@@ -57,55 +58,98 @@ export async function POST() {
     }
   }
 
-  const rendered = buildAccountIdEmail({
-    accountId,
-    recipientName:
-      (auth.user.user_metadata?.full_name as string | undefined) ||
-      (auth.user.user_metadata?.name as string | undefined) ||
-      null,
-    onboardingPath: '/onboarding',
-  });
+  const { value: result } = await withEmailIdempotency(
+    `welcome-account-id:${auth.user.id}`,
+    async () => {
+      // Atomic pending claim prevents concurrent Strict Mode / multi-tab sends
+      const claimUntil = new Date(Date.now() + 30_000).toISOString();
+      const { data: claimed } = await admin
+        .from('User')
+        .update({ accountIdRequestPendingUntil: claimUntil })
+        .eq('authUserId', auth.user.id)
+        .is('accountIdInitialSentAt', null)
+        .or(`accountIdRequestPendingUntil.is.null,accountIdRequestPendingUntil.lt.${new Date().toISOString()}`)
+        .select('id')
+        .maybeSingle();
 
-  const delivery = await sendChessiumEmail({
-    to: email,
-    subject: rendered.subject,
-    text: rendered.text,
-    html: rendered.html,
-  });
+      if (!claimed) {
+        return {
+          status: 200,
+          body: {
+            sent: true,
+            alreadySent: true,
+            onboardingCompleted: Boolean(userRow.onboardingCompleted),
+          },
+        };
+      }
 
-  if (delivery.unconfigured) {
-    return NextResponse.json(
-      {
-        error: 'Account ID email delivery is not configured yet (SMTP_USER / SMTP_PASS).',
-        retryable: true,
-      },
-      { status: 503 }
-    );
-  }
+      const rendered = buildAccountIdEmail({
+        accountId: accountId!,
+        recipientName:
+          (auth.user.user_metadata?.full_name as string | undefined) ||
+          (auth.user.user_metadata?.name as string | undefined) ||
+          null,
+        onboardingPath: '/onboarding',
+      });
 
-  if (!delivery.ok) {
-    return NextResponse.json(
-      {
-        error: 'Failed to deliver your Account ID email. Please retry.',
-        retryable: true,
-      },
-      { status: 502 }
-    );
-  }
+      const delivery = await sendChessiumEmail({
+        to: email,
+        subject: rendered.subject,
+        text: rendered.text,
+        html: rendered.html,
+        operationTag: 'account-id-welcome',
+      });
 
-  const nowIso = new Date().toISOString();
-  await admin
-    .from('User')
-    .update({
-      accountIdInitialSentAt: nowIso,
-      accountIdLastSentAt: nowIso,
-      updatedAt: nowIso,
-    })
-    .eq('authUserId', auth.user.id);
+      if (delivery.unconfigured) {
+        await admin
+          .from('User')
+          .update({ accountIdRequestPendingUntil: null })
+          .eq('authUserId', auth.user.id);
+        return {
+          status: 503,
+          body: {
+            error: 'Account ID email delivery is not configured yet (SMTP_USER / SMTP_PASS).',
+            retryable: true,
+          },
+        };
+      }
 
-  return NextResponse.json({
-    sent: true,
-    alreadySent: false,
-    onboardingCompleted: Boolean(userRow.onboardingCompleted),
-  });
+      if (!delivery.ok) {
+        await admin
+          .from('User')
+          .update({ accountIdRequestPendingUntil: null })
+          .eq('authUserId', auth.user.id);
+        return {
+          status: 502,
+          body: {
+            error: 'Failed to deliver your Account ID email. Please retry.',
+            retryable: true,
+          },
+        };
+      }
+
+      const nowIso = new Date().toISOString();
+      await admin
+        .from('User')
+        .update({
+          accountIdInitialSentAt: nowIso,
+          accountIdLastSentAt: nowIso,
+          accountIdRequestPendingUntil: null,
+          updatedAt: nowIso,
+        })
+        .eq('authUserId', auth.user.id);
+
+      return {
+        status: 200,
+        body: {
+          sent: true,
+          alreadySent: false,
+          onboardingCompleted: Boolean(userRow.onboardingCompleted),
+        },
+      };
+    },
+    30_000
+  );
+
+  return NextResponse.json(result.body, { status: result.status });
 }

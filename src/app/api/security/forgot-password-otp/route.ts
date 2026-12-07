@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withEmailIdempotency } from '@/lib/email/idempotency';
 import { sendChessiumEmail } from '@/lib/email/send-email';
 import { buildPasswordResetOtpEmail } from '@/lib/email/templates/password-reset-otp';
 import { buildSecurityNotificationEmail } from '@/lib/email/templates/security-notification';
@@ -30,69 +31,93 @@ export async function POST(req: NextRequest) {
   const action = body?.action;
 
   if (action === 'send-otp') {
-    const windowStart = new Date(Date.now() - 15 * 60 * 1000).toISOString();
-    const { count } = await admin
-      .from('SecurityOtp')
-      .select('id', { count: 'exact', head: true })
-      .eq('authUserId', auth.user.id)
-      .eq('purpose', 'forgot-password')
-      .gte('createdAt', windowStart);
+    const { value: opResult } = await withEmailIdempotency(
+      `forgot-password-otp:${auth.user.id}`,
+      async () => {
+        const dedupWindow = new Date(Date.now() - 15_000).toISOString();
+        const { data: recentOtp } = await admin
+          .from('SecurityOtp')
+          .select('id')
+          .eq('authUserId', auth.user.id)
+          .eq('purpose', 'forgot-password')
+          .is('consumedAt', null)
+          .gte('createdAt', dedupWindow)
+          .limit(1)
+          .maybeSingle();
 
-    if ((count ?? 0) >= 5) {
-      return NextResponse.json(
-        { error: 'Too many recovery requests. Please wait 15 minutes and try again.' },
-        { status: 429 }
-      );
-    }
+        if (recentOtp) {
+          return { status: 200, body: { otpSent: true, deduplicated: true } };
+        }
 
-    const otp = generateSixDigitOtp();
-    const codeHash = hashOtp(otp, auth.user.id, 'forgot-password');
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+        const windowStart = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+        const { count } = await admin
+          .from('SecurityOtp')
+          .select('id', { count: 'exact', head: true })
+          .eq('authUserId', auth.user.id)
+          .eq('purpose', 'forgot-password')
+          .gte('createdAt', windowStart);
 
-    await admin
-      .from('SecurityOtp')
-      .update({ consumedAt: new Date().toISOString() })
-      .eq('authUserId', auth.user.id)
-      .eq('purpose', 'forgot-password')
-      .is('consumedAt', null);
+        if ((count ?? 0) >= 5) {
+          return {
+            status: 429,
+            body: { error: 'Too many recovery requests. Please wait 15 minutes and try again.' },
+          };
+        }
 
-    const { error: insertErr } = await admin.from('SecurityOtp').insert({
-      authUserId: auth.user.id,
-      purpose: 'forgot-password',
-      targetEmail: auth.user.email.toLowerCase(),
-      codeHash,
-      expiresAt,
-    });
+        const otp = generateSixDigitOtp();
+        const codeHash = hashOtp(otp, auth.user.id, 'forgot-password');
+        const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
-    if (insertErr) {
-      return NextResponse.json(
-        { error: 'Could not create recovery challenge.' },
-        { status: 500 }
-      );
-    }
+        await admin
+          .from('SecurityOtp')
+          .update({ consumedAt: new Date().toISOString() })
+          .eq('authUserId', auth.user.id)
+          .eq('purpose', 'forgot-password')
+          .is('consumedAt', null);
 
-    const rendered = buildPasswordResetOtpEmail({ otp, expiresMinutes: 10 });
-    const delivery = await sendChessiumEmail({
-      to: auth.user.email,
-      subject: rendered.subject,
-      text: rendered.text,
-      html: rendered.html,
-    });
+        const { error: insertErr } = await admin.from('SecurityOtp').insert({
+          authUserId: auth.user.id,
+          purpose: 'forgot-password',
+          targetEmail: auth.user.email!.toLowerCase(),
+          codeHash,
+          expiresAt,
+        });
 
-    if (delivery.unconfigured) {
-      return NextResponse.json(
-        { error: 'OTP email delivery is not configured on this server (SMTP_USER / SMTP_PASS).' },
-        { status: 503 }
-      );
-    }
-    if (!delivery.ok) {
-      return NextResponse.json(
-        { error: 'Failed to send password recovery code.' },
-        { status: 502 }
-      );
-    }
+        if (insertErr) {
+          return {
+            status: 500,
+            body: { error: 'Could not create recovery challenge.' },
+          };
+        }
 
-    return NextResponse.json({ otpSent: true });
+        const rendered = buildPasswordResetOtpEmail({ otp, expiresMinutes: 10 });
+        const delivery = await sendChessiumEmail({
+          to: auth.user.email!,
+          subject: rendered.subject,
+          text: rendered.text,
+          html: rendered.html,
+          operationTag: 'forgot-password-otp',
+        });
+
+        if (delivery.unconfigured) {
+          return {
+            status: 503,
+            body: { error: 'OTP email delivery is not configured on this server (SMTP_USER / SMTP_PASS).' },
+          };
+        }
+        if (!delivery.ok) {
+          return {
+            status: 502,
+            body: { error: 'Failed to send password recovery code.' },
+          };
+        }
+
+        return { status: 200, body: { otpSent: true } };
+      },
+      15_000
+    );
+
+    return NextResponse.json(opResult.body, { status: opResult.status });
   }
 
   if (action === 'verify-otp') {
@@ -194,6 +219,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { error: reSignErr } = await auth.supabase.auth.signInWithPassword({
+      email: auth.user.email,
+      password: newPassword,
+    });
+
     await admin
       .from('User')
       .update({ passwordSet: true, updatedAt: new Date().toISOString() })
@@ -205,9 +235,13 @@ export async function POST(req: NextRequest) {
       subject: notice.subject,
       html: notice.html,
       text: notice.text,
+      operationTag: 'password-reset-notice',
     }).catch(() => undefined);
 
-    return NextResponse.json({ passwordReset: true });
+    return NextResponse.json({
+      passwordReset: true,
+      sessionPreserved: !reSignErr,
+    });
   }
 
   return NextResponse.json({ error: 'Unsupported action.' }, { status: 400 });

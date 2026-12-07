@@ -185,7 +185,7 @@ export function AdminWorkspace({
   };
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-8 space-y-6">
+    <main className="mx-auto w-full max-w-6xl overflow-x-hidden px-3 sm:px-6 py-4 sm:py-8 space-y-5 sm:space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <div className="inline-flex items-center gap-1.5 rounded-full bg-[#355E4B]/15 px-3 py-1 text-[11px] font-semibold text-[#355E4B]">

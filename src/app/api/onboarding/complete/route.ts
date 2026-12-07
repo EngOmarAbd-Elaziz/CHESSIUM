@@ -3,6 +3,7 @@ import { sendChessiumEmail } from '@/lib/email/send-email';
 import { buildWelcomeEmail } from '@/lib/email/templates/welcome';
 import { getAuthenticatedSupabase } from '@/lib/supabase/require-user';
 import { getSupabaseAdminClient } from '@/lib/supabase/admin';
+import { ensureUserProfileForAuthUser } from '@/lib/supabase/sync-user-server';
 
 export async function POST(req: NextRequest) {
   const auth = await getAuthenticatedSupabase();
@@ -27,6 +28,8 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
+
+  await ensureUserProfileForAuthUser(auth.user).catch(() => null);
 
   const admin = getSupabaseAdminClient();
   const { data: existing } = await admin

@@ -45,7 +45,31 @@ import {
   redoHistoryState,
   undoHistoryState,
 } from '../src/lib/boardHistory.ts';
-import { computeTiltFromPointer } from '../src/lib/tiltMath.ts';
+import {
+  computeHeroBoardTiltTarget,
+  computeTiltFromPointer,
+  HERO_TILT_REST,
+  stepHeroTiltLerp,
+} from '../src/lib/tiltMath.ts';
+import {
+  syncProvisionedUserProfile,
+  type ProvisionedUserRow,
+  type UserSyncAdapter,
+} from '../src/lib/supabase/sync-user.ts';
+import {
+  clearEmailIdempotencyForTests,
+  withEmailIdempotency,
+} from '../src/lib/email/idempotency.ts';
+import {
+  classifyMfaState,
+  unenrollUnverifiedTotpFactors,
+} from '../src/lib/supabase/mfa-lifecycle.ts';
+import {
+  createFloatingPieces,
+  detectPieceCapture,
+  stepFloatingPieces,
+} from '../src/lib/floatingChessBg.ts';
+import { renderPrimaryButton } from '../src/lib/email/templates/shared/layout.ts';
 import fs from 'node:fs';
 
 test('Preserves all 7 Elo-calibrated chess bots (400–2400)', () => {
@@ -455,4 +479,251 @@ test('Obsolete AI Provider Keys Needed warning is removed from notifications sto
     !storageSrc.includes('AI Provider Keys Needed for Live LLM Chat'),
     'Obsolete AI provider key warning must not appear in storage.ts'
   );
+});
+
+test('Auth-to-User provisioning is idempotent, links legacy email rows, ignores client role metadata, and prevents duplicates', async () => {
+  const store = new Map<string, ProvisionedUserRow>();
+  let insertCount = 0;
+
+  const adapter: UserSyncAdapter = {
+    findByAuthId: async (authUserId) => {
+      for (const row of store.values()) {
+        if (row.authUserId === authUserId) return row;
+      }
+      return null;
+    },
+    findByEmail: async (email) => {
+      for (const row of store.values()) {
+        if (row.email.toLowerCase() === email.toLowerCase()) return row;
+      }
+      return null;
+    },
+    linkAuthUserId: async (id, authUserId) => {
+      const existing = store.get(id);
+      if (!existing || existing.authUserId) return null;
+      const updated = { ...existing, authUserId };
+      store.set(id, updated);
+      return updated;
+    },
+    insertNewUser: async (row) => {
+      insertCount += 1;
+      if (store.has(row.id)) throw new Error('duplicate');
+      const created: ProvisionedUserRow = {
+        id: row.id,
+        authUserId: row.authUserId,
+        email: row.email,
+        role: 'user',
+        accountIdLastSentAt: null,
+        accountIdInitialSentAt: null,
+        onboardingCompleted: false,
+        displayName: row.name,
+        username: null,
+        bio: null,
+        passwordSet: false,
+      };
+      store.set(row.id, created);
+      return created;
+    },
+  };
+
+  // 1. Auth user without profile -> creates 'user' even if user_metadata tries to forge role: 'owner'
+  const first = await syncProvisionedUserProfile(
+    {
+      id: 'uuid-google-1',
+      email: 'member@example.com',
+      user_metadata: { name: 'Player One', role: 'owner' },
+    },
+    adapter
+  );
+  assert.ok(first);
+  assert.equal(first.role, 'user', 'Client user_metadata must NEVER grant owner role');
+  assert.equal(insertCount, 1);
+
+  // 2. Repeated Google login -> returns existing record without duplicate insert
+  const second = await syncProvisionedUserProfile(
+    {
+      id: 'uuid-google-1',
+      email: 'member@example.com',
+      user_metadata: { name: 'Changed Name', role: 'owner' },
+    },
+    adapter
+  );
+  assert.equal(second?.id, first.id);
+  assert.equal(insertCount, 1, 'Repeated login must not create duplicate profile');
+
+  // 3. Existing legacy owner row (without authUserId) -> links authUserId and preserves 'owner' role & onboarding data
+  store.set('legacy_owner', {
+    id: 'legacy_owner',
+    authUserId: null,
+    email: 'omar.abdelaziz.gamedev@gmail.com',
+    role: 'owner',
+    accountIdLastSentAt: null,
+    accountIdInitialSentAt: null,
+    onboardingCompleted: true,
+    displayName: 'Omar',
+    username: 'omar',
+    bio: 'Founder',
+    passwordSet: true,
+  });
+
+  const linkedOwner = await syncProvisionedUserProfile(
+    {
+      id: 'uuid-omar-google',
+      email: 'Omar.Abdelaziz.GameDev@gmail.com',
+      user_metadata: { name: 'Omar' },
+    },
+    adapter
+  );
+  assert.ok(linkedOwner);
+  assert.equal(linkedOwner.id, 'legacy_owner');
+  assert.equal(linkedOwner.authUserId, 'uuid-omar-google');
+  assert.equal(linkedOwner.role, 'owner', 'Existing owner role must be preserved');
+  assert.equal(linkedOwner.onboardingCompleted, true, 'Existing user data must be preserved');
+  assert.equal(insertCount, 1, 'Linking existing email row must not insert duplicate');
+});
+
+test('Admin status route and repair migration enforce server-verified owner role', () => {
+  const adminRouteSrc = fs.readFileSync(
+    new URL('../src/app/api/admin/status/route.ts', import.meta.url),
+    'utf8'
+  );
+  assert.ok(adminRouteSrc.includes('getAuthenticatedSupabase()'), 'Admin route must require server auth');
+  assert.ok(adminRouteSrc.includes("userRow.role !== 'owner'"), 'Admin route must verify DB role === owner');
+  assert.ok(adminRouteSrc.includes('403'), 'Admin route must return 403 for non-owners');
+
+  const repairMigration = fs.readFileSync(
+    new URL('../supabase/migrations/0008_repair_auth_user_sync_and_admin_bootstrap.sql', import.meta.url),
+    'utf8'
+  );
+  assert.ok(
+    repairMigration.includes("LOWER(au.email) = 'omar.abdelaziz.gamedev@gmail.com'"),
+    'Migration 0008 must target only the verified initial admin email'
+  );
+  assert.ok(
+    repairMigration.includes('au.email_confirmed_at IS NOT NULL'),
+    'Migration 0008 must require confirmed email'
+  );
+});
+
+test('Email idempotency coalesces concurrent duplicate requests and allows distinct operations', async () => {
+  clearEmailIdempotencyForTests();
+  let sendCount = 0;
+
+  const work = async () => {
+    sendCount += 1;
+    await new Promise((r) => setTimeout(r, 20));
+    return { sent: true, id: sendCount };
+  };
+
+  // Two simultaneous identical requests -> only 1 execution
+  const [r1, r2] = await Promise.all([
+    withEmailIdempotency('op-otp-user1', work, 5000),
+    withEmailIdempotency('op-otp-user1', work, 5000),
+  ]);
+  assert.equal(sendCount, 1);
+  assert.equal(r1.value.id, 1);
+  assert.equal(r2.value.id, 1);
+  assert.equal(r2.deduplicated, true);
+
+  // Rapid retry of same key -> deduplicated
+  const r3 = await withEmailIdempotency('op-otp-user1', work, 5000);
+  assert.equal(sendCount, 1);
+  assert.equal(r3.deduplicated, true);
+
+  // Legitimate new operation with distinct key -> executes normally
+  const r4 = await withEmailIdempotency('op-otp-user1-next', work, 5000);
+  assert.equal(sendCount, 2);
+  assert.equal(r4.deduplicated, false);
+});
+
+test('2FA lifecycle distinguishes unverified vs verified factors and never deletes verified factors on cancel', async () => {
+  assert.equal(classifyMfaState([], false), 'not-configured');
+  assert.equal(classifyMfaState([], true), 'pending-verification');
+  assert.equal(
+    classifyMfaState([{ id: 'f_unverified', status: 'unverified' }], false),
+    'pending-verification'
+  );
+  assert.equal(
+    classifyMfaState([{ id: 'f_verified', status: 'verified' }], false),
+    'enabled'
+  );
+
+  const unenrolled: string[] = [];
+  await unenrollUnverifiedTotpFactors(
+    [
+      { id: 'f_old_unverified', status: 'unverified' },
+      { id: 'f_active_verified', status: 'verified' },
+    ],
+    async (id) => {
+      unenrolled.push(id);
+    }
+  );
+  assert.deepEqual(unenrolled, ['f_old_unverified']);
+});
+
+test('Interactive floating chess background captures opposing pieces and skips same-color pieces', () => {
+  const pieces = createFloatingPieces(6, 800, 600);
+  const whitePiece = pieces.find((p) => p.color === 'w')!;
+  const blackPiece = pieces.find((p) => p.color === 'b')!;
+  const otherWhite = pieces.find((p) => p.color === 'w' && p.id !== whitePiece.id)!;
+
+  whitePiece.x = 200;
+  whitePiece.y = 200;
+  otherWhite.x = 205;
+  otherWhite.y = 205;
+  blackPiece.x = 500;
+  blackPiece.y = 500;
+
+  assert.equal(detectPieceCapture(whitePiece, pieces, 28), null, 'Same-color piece must not be captured');
+
+  blackPiece.x = 210;
+  blackPiece.y = 208;
+  const captured = detectPieceCapture(whitePiece, pieces, 28);
+  assert.equal(captured?.id, blackPiece.id);
+  assert.equal(blackPiece.captured, true);
+
+  stepFloatingPieces(pieces, 800, 600, whitePiece.id);
+  assert.equal(whitePiece.x, 200, 'Dragged piece must not drift autonomously');
+});
+
+test('Email primary CTA button includes explicit contrast colors and line-height', () => {
+  const btnHtml = renderPrimaryButton('Open CHESSIUM Studio', 'https://chessium.app/?section=library');
+  assert.ok(btnHtml.includes('line-height:20px'));
+  assert.ok(btnHtml.includes('background-color:#0B1626'));
+  assert.ok(btnHtml.includes('color:#D4AF61'));
+});
+
+test('Hero chessboard continuous tilt math tracks X/Y/diagonal cursor and settles smoothly to rest', () => {
+  const rect = { left: 100, top: 100, width: 300, height: 300 };
+
+  // Left-to-right movement tilts ry from -7 to +7 and shifts tx from -6 to +6
+  const left = computeHeroBoardTiltTarget(100, 250, rect, 7, 6);
+  const right = computeHeroBoardTiltTarget(400, 250, rect, 7, 6);
+  assert.equal(left.ry, -7);
+  assert.equal(right.ry, 7);
+  assert.equal(left.tx, -6);
+  assert.equal(right.tx, 6);
+
+  // Diagonal top-left responds on both axes
+  const diag = computeHeroBoardTiltTarget(100, 100, rect, 7, 6);
+  assert.equal(diag.rx, 7);
+  assert.equal(diag.ry, -7);
+
+  // Lerp smoothly interpolates toward target and settles back to HERO_TILT_REST
+  let curr = { ...HERO_TILT_REST };
+  for (let i = 0; i < 60; i++) {
+    curr = stepHeroTiltLerp(curr, diag, 0.14).next;
+  }
+  assert.ok(Math.abs(curr.rx - diag.rx) < 0.05);
+  assert.ok(Math.abs(curr.ry - diag.ry) < 0.05);
+
+  let settled = false;
+  for (let i = 0; i < 80; i++) {
+    const res = stepHeroTiltLerp(curr, HERO_TILT_REST, 0.14);
+    curr = res.next;
+    settled = res.settled;
+    if (settled) break;
+  }
+  assert.equal(settled, true);
+  assert.deepEqual(curr, HERO_TILT_REST);
 });

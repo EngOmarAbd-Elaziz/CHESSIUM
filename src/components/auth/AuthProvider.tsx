@@ -48,7 +48,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .eq('authUserId', user.id)
       .maybeSingle();
     if (error) throw error;
-    setProfile(data as AuthProfile | null);
+    if (data) {
+      setProfile(data as AuthProfile);
+      return;
+    }
+    const res = await fetch('/api/auth/profile', { cache: 'no-store' });
+    if (res.ok) {
+      const json = (await res.json()) as { profile?: AuthProfile | null };
+      setProfile(json.profile ?? null);
+    } else {
+      setProfile(null);
+    }
   }, [user]);
 
   useEffect(() => {
@@ -64,7 +74,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
         ]);
         if (!active) return;
-        setProfile(profileResult.data as AuthProfile | null);
+        let resolvedProfile = (profileResult.data as AuthProfile | null) ?? null;
+        if (!resolvedProfile) {
+          try {
+            const res = await fetch('/api/auth/profile', { cache: 'no-store' });
+            if (res.ok) {
+              const json = (await res.json()) as { profile?: AuthProfile | null };
+              resolvedProfile = json.profile ?? null;
+            }
+          } catch {
+            // Keep null if offline/unavailable
+          }
+        }
+        if (!active) return;
+        setProfile(resolvedProfile);
         const hasVerifiedTotp = factorsResult.data?.totp.some((factor: { status: string }) => factor.status === 'verified') ?? false;
         setMfaRequired(Boolean(
           factorsResult.error || assuranceResult.error ||

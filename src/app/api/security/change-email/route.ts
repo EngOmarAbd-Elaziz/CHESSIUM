@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { withEmailIdempotency } from '@/lib/email/idempotency';
 import { sendChessiumEmail } from '@/lib/email/send-email';
 import { buildEmailChangeOtpEmail } from '@/lib/email/templates/email-change-otp';
 import { buildSecurityNotificationEmail } from '@/lib/email/templates/security-notification';
@@ -79,55 +80,83 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const otp = generateSixDigitOtp();
-    const codeHash = hashOtp(otp, auth.user.id, 'change-email');
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+    const { value: opResult } = await withEmailIdempotency(
+      `change-email-otp:${auth.user.id}:${newEmail}`,
+      async () => {
+        const dedupWindow = new Date(Date.now() - 15_000).toISOString();
+        const { data: recentOtp } = await admin
+          .from('SecurityOtp')
+          .select('id')
+          .eq('authUserId', auth.user.id)
+          .eq('purpose', 'change-email')
+          .eq('targetEmail', newEmail)
+          .is('consumedAt', null)
+          .gte('createdAt', dedupWindow)
+          .limit(1)
+          .maybeSingle();
 
-    // Invalidate previous unconsumed OTPs for this purpose
-    await admin
-      .from('SecurityOtp')
-      .update({ consumedAt: new Date().toISOString() })
-      .eq('authUserId', auth.user.id)
-      .eq('purpose', 'change-email')
-      .is('consumedAt', null);
+        if (recentOtp) {
+          return {
+            status: 200,
+            body: { otpSent: true, deduplicated: true, targetEmail: newEmail },
+          };
+        }
 
-    const { error: insertErr } = await admin.from('SecurityOtp').insert({
-      authUserId: auth.user.id,
-      purpose: 'change-email',
-      targetEmail: newEmail,
-      codeHash,
-      expiresAt,
-    });
+        const otp = generateSixDigitOtp();
+        const codeHash = hashOtp(otp, auth.user.id, 'change-email');
+        const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
-    if (insertErr) {
-      return NextResponse.json(
-        { error: 'Could not create verification challenge.' },
-        { status: 500 }
-      );
-    }
+        // Invalidate previous unconsumed OTPs for this purpose
+        await admin
+          .from('SecurityOtp')
+          .update({ consumedAt: new Date().toISOString() })
+          .eq('authUserId', auth.user.id)
+          .eq('purpose', 'change-email')
+          .is('consumedAt', null);
 
-    const rendered = buildEmailChangeOtpEmail({ otp, expiresMinutes: 10 });
-    const delivery = await sendChessiumEmail({
-      to: newEmail,
-      subject: rendered.subject,
-      text: rendered.text,
-      html: rendered.html,
-    });
+        const { error: insertErr } = await admin.from('SecurityOtp').insert({
+          authUserId: auth.user.id,
+          purpose: 'change-email',
+          targetEmail: newEmail,
+          codeHash,
+          expiresAt,
+        });
 
-    if (delivery.unconfigured) {
-      return NextResponse.json(
-        { error: 'Email OTP delivery is not configured on this server (SMTP_USER / SMTP_PASS).' },
-        { status: 503 }
-      );
-    }
-    if (!delivery.ok) {
-      return NextResponse.json(
-        { error: 'Failed to send verification code to the new email address.' },
-        { status: 502 }
-      );
-    }
+        if (insertErr) {
+          return {
+            status: 500,
+            body: { error: 'Could not create verification challenge.' },
+          };
+        }
 
-    return NextResponse.json({ otpSent: true, targetEmail: newEmail });
+        const rendered = buildEmailChangeOtpEmail({ otp, expiresMinutes: 10 });
+        const delivery = await sendChessiumEmail({
+          to: newEmail,
+          subject: rendered.subject,
+          text: rendered.text,
+          html: rendered.html,
+          operationTag: 'change-email-otp',
+        });
+
+        if (delivery.unconfigured) {
+          return {
+            status: 503,
+            body: { error: 'Email OTP delivery is not configured on this server (SMTP_USER / SMTP_PASS).' },
+          };
+        }
+        if (!delivery.ok) {
+          return {
+            status: 502,
+            body: { error: 'Failed to send verification code to the new email address.' },
+          };
+        }
+
+        return { status: 200, body: { otpSent: true, targetEmail: newEmail } };
+      },
+      15_000
+    );
+
+    return NextResponse.json(opResult.body, { status: opResult.status });
   }
 
   if (action === 'verify-otp') {
@@ -210,15 +239,22 @@ export async function POST(req: NextRequest) {
       .update({ email: newEmail, updatedAt: new Date().toISOString() })
       .eq('authUserId', auth.user.id);
 
+    const { error: refreshErr } = await auth.supabase.auth.refreshSession();
+
     const notice = buildSecurityNotificationEmail({ event: 'email-changed' });
     void sendChessiumEmail({
       to: newEmail,
       subject: notice.subject,
       html: notice.html,
       text: notice.text,
+      operationTag: 'email-changed-notice',
     }).catch(() => undefined);
 
-    return NextResponse.json({ emailChanged: true, newEmail });
+    return NextResponse.json({
+      emailChanged: true,
+      newEmail,
+      sessionPreserved: !refreshErr,
+    });
   }
 
   return NextResponse.json({ error: 'Unsupported action.' }, { status: 400 });

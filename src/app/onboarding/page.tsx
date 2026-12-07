@@ -1,6 +1,6 @@
 'use client';
 
-import React, { FormEvent, useEffect, useState } from 'react';
+import React, { FormEvent, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -73,10 +73,14 @@ export default function OnboardingPage() {
     }
   };
 
+  const welcomeTriggeredRef = useRef(false);
+
   useEffect(() => {
     if (!user || !profile || profile.onboardingCompleted || profile.accountIdInitialSentAt) {
       return;
     }
+    if (welcomeTriggeredRef.current) return;
+    welcomeTriggeredRef.current = true;
     let active = true;
     void fetch('/api/account-id/welcome', { method: 'POST' })
       .then(async (res) => {

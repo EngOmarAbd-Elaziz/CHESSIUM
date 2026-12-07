@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { safeAuthRedirect } from '@/lib/auth/redirect';
 import { getSupabaseServerClient } from '@/lib/supabase/server';
+import { ensureUserProfileForAuthUser } from '@/lib/supabase/sync-user-server';
 
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get('code');
@@ -13,11 +14,14 @@ export async function GET(request: NextRequest) {
   }
   if (code) {
     const supabase = await getSupabaseServerClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (error) {
       const login = new URL('/login', request.url);
       login.searchParams.set('authError', 'callback');
       return NextResponse.redirect(login);
+    }
+    if (data?.user) {
+      await ensureUserProfileForAuthUser(data.user).catch(() => null);
     }
   } else {
     const login = new URL('/login', request.url);

@@ -28,6 +28,8 @@ export function OverlayProvider({ children }: { children: React.ReactNode }) {
   const savedScrollY = useRef<number>(0);
   const wasLocked = useRef<boolean>(false);
   const savedOverflow = useRef<string>('');
+  const savedHtmlOverflow = useRef<string>('');
+  const savedOverscroll = useRef<string>('');
 
   const registerOverlay = useCallback((id: string, onClose?: () => void) => {
     setStack((prev) => {
@@ -44,15 +46,21 @@ export function OverlayProvider({ children }: { children: React.ReactNode }) {
     );
   }, []);
 
-  // Centralized scroll lock & restoration
+  // Centralized scroll lock & restoration (desktop + mobile touch)
   useEffect(() => {
     if (stack.length > 0 && !wasLocked.current) {
       savedScrollY.current = window.scrollY;
       savedOverflow.current = document.body.style.overflow;
+      savedHtmlOverflow.current = document.documentElement.style.overflow;
+      savedOverscroll.current = document.body.style.overscrollBehavior;
+      document.documentElement.style.overflow = 'hidden';
       document.body.style.overflow = 'hidden';
+      document.body.style.overscrollBehavior = 'none';
       wasLocked.current = true;
     } else if (stack.length === 0 && wasLocked.current) {
+      document.documentElement.style.overflow = savedHtmlOverflow.current;
       document.body.style.overflow = savedOverflow.current;
+      document.body.style.overscrollBehavior = savedOverscroll.current;
       window.scrollTo(0, savedScrollY.current);
       wasLocked.current = false;
     }

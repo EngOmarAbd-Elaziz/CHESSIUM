@@ -182,11 +182,14 @@ export function ProfileImageEditorModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs overscroll-none touch-none"
       role="dialog"
       aria-modal="true"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
-        <div className="flex max-h-[min(90dvh,760px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border studio-border studio-surface shadow-2xl">
+        <div className="flex max-h-[min(90dvh,760px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border studio-border studio-surface shadow-2xl overscroll-contain touch-auto">
         {/* Fixed Header with non-scrolling Close X */}
         <div className="flex shrink-0 items-center justify-between border-b studio-border px-5 py-3.5">
           <div>

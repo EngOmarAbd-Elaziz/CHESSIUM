@@ -140,7 +140,7 @@ export function LibraryDashboard({
   };
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-6 py-8 space-y-6">
+    <main className="mx-auto w-full max-w-7xl overflow-x-hidden px-3 sm:px-6 py-4 sm:py-8 space-y-5 sm:space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="font-serif text-3xl font-semibold tracking-tight">

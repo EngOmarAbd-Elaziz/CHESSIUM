@@ -127,7 +127,7 @@ export function ProfileWorkspace({
   };
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-8 space-y-6">
+    <main className="mx-auto w-full max-w-6xl overflow-x-hidden px-3 sm:px-6 py-4 sm:py-8 space-y-5 sm:space-y-6">
       {/* 1. Profile Header */}
       <section className="rounded-3xl border studio-border studio-surface p-5 sm:p-7 shadow-sm">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">

@@ -69,6 +69,7 @@ export function BookEditor({
   const [pagesCollapsed, setPagesCollapsed] = useState(false);
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
   const pageContainerRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const deskRef = useRef<HTMLDivElement>(null);
 
   const [initialDraft] = useState<Book | null>(() =>
     getRecoveryDraft(initialBook.id, initialBook.updatedAt)
@@ -527,6 +528,28 @@ export function BookEditor({
     handleUpdateElement(id, { x: nextX }, true);
   };
 
+  const computeFitZoom = useCallback(() => {
+    const deskWidth = deskRef.current?.clientWidth ?? 0;
+    const pageW = A4_DIMENSIONS[activePage.orientation].width;
+    if (deskWidth <= 0) return 0.72;
+    const pad = window.innerWidth < 640 ? 24 : 64;
+    return Math.max(0.32, Math.min(0.95, Number(((deskWidth - pad) / pageW).toFixed(2))));
+  }, [activePage.orientation]);
+
+  useEffect(() => {
+    const el = deskRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const applyMobileAutoZoom = () => {
+      if (window.innerWidth < 1024) {
+        setZoom(computeFitZoom());
+      }
+    };
+    applyMobileAutoZoom();
+    const observer = new ResizeObserver(() => applyMobileAutoZoom());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [computeFitZoom]);
+
   const handleUpdatePage = (patch: Partial<Page>) => {
     applyBookChange((prev) => ({
       ...prev,
@@ -637,7 +660,7 @@ export function BookEditor({
           onUndo={handleUndo}
           onRedo={handleRedo}
           onZoomChange={setZoom}
-          onFitZoom={() => setZoom(0.7)}
+          onFitZoom={() => setZoom(computeFitZoom())}
           onToggleGrid={() => setShowGrid((v) => !v)}
           onToggleGuides={() => setShowGuides((v) => !v)}
           onToggleMargins={() => setShowMargins((v) => !v)}
@@ -740,7 +763,7 @@ export function BookEditor({
           </div>
 
           {/* Vertical Stacked Pages Workspace */}
-          <div className="flex-1 overflow-auto studio-desk p-3 sm:p-8 space-y-6 sm:space-y-8 flex flex-col items-center">
+          <div ref={deskRef} className="flex-1 overflow-auto studio-desk p-3 sm:p-8 space-y-6 sm:space-y-8 flex flex-col items-center">
             {book.pages.map((p, idx) => {
               const isActive = p.id === activePage.id;
               return (

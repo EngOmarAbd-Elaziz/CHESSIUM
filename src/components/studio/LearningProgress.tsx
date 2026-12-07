@@ -7,6 +7,7 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   ExternalLink,
   GraduationCap,
   HelpCircle,
@@ -148,6 +149,9 @@ export function LearningProgress({
   const [selectedCourseId, setSelectedCourseId] = useState<string>(
     courses[0]?.id ?? ''
   );
+  const [expandedCategoryIds, setExpandedCategoryIds] = useState<Record<string, boolean>>(() => ({
+    [courses[0]?.id ?? '']: true,
+  }));
   const [activeLesson, setActiveLesson] = useState<InteractiveLesson | null>(null);
   const [stepIdx, setStepIdx] = useState(0);
   const [selectedSquare, setSelectedSquare] = useState<string | null>(null);
@@ -525,43 +529,11 @@ export function LearningProgress({
           ))}
         </div>
 
-        <div className="grid gap-4 lg:gap-6 lg:grid-cols-12 items-start pb-16 lg:pb-0">
-          {/* Interactive Chessboard (Mobile-first focal point) */}
-          <div className="lg:col-span-6 rounded-2xl border studio-border studio-surface p-2.5 sm:p-5 shadow-sm">
-            <div className="mx-auto w-full max-w-[min(92vw,420px)] lg:max-w-none">
-              <ChessboardView
-                fen={boardFen}
-                orientation="white"
-                boardTheme="sage"
-                pieceSet="classic"
-                showCoordinates
-                interactive={needsMove && !lessonCompletedModal}
-                selectedSquare={selectedSquare}
-                legalTargets={legalTargets}
-                annotations={stepAnnotations}
-                arrows={stepArrows}
-                onSquareClick={handleBoardSquareClick}
-                onPieceDrop={attemptLessonMove}
-              />
-            </div>
-            {/* Immediate compact feedback bar right below board on mobile */}
-            {feedback && (
-              <div
-                role="status"
-                className={`mt-2.5 lg:hidden rounded-xl p-2.5 text-xs font-medium ${
-                  feedback.ok
-                    ? 'bg-[#355E4B]/15 text-[#355E4B] border border-[#355E4B]/30'
-                    : 'bg-[#B84A39]/12 text-[#B84A39] border border-[#B84A39]/30'
-                }`}
-              >
-                {feedback.text}
-              </div>
-            )}
-          </div>
-
-          {/* Coach Guide & Controls */}
-          <div className="lg:col-span-6 space-y-4">
-            <div className="rounded-2xl border studio-border studio-surface p-5 space-y-4 shadow-sm">
+        {/* Lesson Explanation ABOVE Chessboard (Desktop & Mobile) */}
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 pb-16 lg:pb-0">
+          {/* Coach Guide & Controls (Above Board) */}
+          <div className="space-y-4">
+            <div className="rounded-2xl border studio-border studio-surface p-4 sm:p-5 space-y-4 shadow-sm">
               <div className="flex items-start gap-4">
                 <CoachCharacterSvg active={Boolean(feedback?.ok)} />
                 <div className="space-y-1.5">
@@ -763,6 +735,26 @@ export function LearningProgress({
               </div>
             )}
           </div>
+
+          {/* Interactive Chessboard (Below Explanation on Desktop & Mobile) */}
+          <div className="rounded-2xl border studio-border studio-surface p-3 sm:p-5 shadow-sm">
+            <div className="mx-auto w-full max-w-[min(92vw,460px)]">
+              <ChessboardView
+                fen={boardFen}
+                orientation="white"
+                boardTheme="sage"
+                pieceSet="classic"
+                showCoordinates
+                interactive={needsMove && !lessonCompletedModal}
+                selectedSquare={selectedSquare}
+                legalTargets={legalTargets}
+                annotations={stepAnnotations}
+                arrows={stepArrows}
+                onSquareClick={handleBoardSquareClick}
+                onPieceDrop={attemptLessonMove}
+              />
+            </div>
+          </div>
         </div>
       </main>
     );
@@ -833,7 +825,7 @@ export function LearningProgress({
 
       {activeTab === 'courses' ? (
         <div className="grid gap-6 lg:grid-cols-12 items-start">
-          {/* Left: 6 Category Worlds */}
+          {/* Left: Expandable/Collapsible Category Worlds with Nested Levels */}
           <div className="lg:col-span-4 space-y-2.5">
             {sortedCourses.map((course, idx) => {
               const unlocked = isCourseUnlocked(idx, course);
@@ -851,53 +843,104 @@ export function LearningProgress({
               const theme =
                 CATEGORY_THEMES[course.id] ?? CATEGORY_THEMES.course_fundamentals;
               const active = selectedCourse?.id === course.id;
+              const isExpanded = Boolean(expandedCategoryIds[course.id]);
 
               return (
-                <button
+                <div
                   key={course.id}
-                  type="button"
-                  disabled={!unlocked}
-                  onClick={() => setSelectedCourseId(course.id)}
-                  className={`chessium-interactive w-full rounded-2xl border p-4 text-start transition-all ${
+                  className={`rounded-2xl border transition-all overflow-hidden ${
                     active
                       ? 'border-[#C59B43] studio-surface shadow-md'
                       : unlocked
-                        ? 'studio-border studio-surface-muted hover:border-[#C59B43]/70'
-                        : 'studio-border studio-surface-muted opacity-60 cursor-not-allowed'
+                        ? 'studio-border studio-surface-muted'
+                        : 'studio-border studio-surface-muted opacity-65'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className="rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
-                      style={{ backgroundColor: theme.bg, color: theme.accent }}
-                    >
-                      {idx + 1}. {theme.badge}
-                    </span>
-                    {!unlocked ? (
-                      <Lock className="h-3.5 w-3.5 studio-text-muted" />
-                    ) : (
-                      <span className="font-mono text-[11px] font-semibold">
-                        {doneInCourse}/{totalInCourse}
+                  <button
+                    type="button"
+                    disabled={!unlocked}
+                    aria-expanded={isExpanded}
+                    onClick={() => {
+                      setSelectedCourseId(course.id);
+                      setExpandedCategoryIds((prev) => ({
+                        ...prev,
+                        [course.id]: !prev[course.id],
+                      }));
+                    }}
+                    className={`w-full p-4 text-start transition-colors ${
+                      !unlocked ? 'cursor-not-allowed' : 'hover:bg-black/5'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider"
+                        style={{ backgroundColor: theme.bg, color: theme.accent }}
+                      >
+                        {idx + 1}. {theme.badge}
                       </span>
-                    )}
-                  </div>
-                  <div className="mt-2 font-serif text-sm font-semibold">
-                    {isAr ? course.titleAr : course.title}
-                  </div>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-black/10">
-                    <div
-                      className="h-full rounded-full transition-all duration-300"
-                      style={{
-                        width: `${
-                          totalInCourse > 0
-                            ? Math.round((doneInCourse / totalInCourse) * 100)
-                            : 0
-                        }%`,
-                        backgroundColor: theme.accent,
-                      }}
-                    />
-                  </div>
-                </button>
+                      <div className="flex items-center gap-2">
+                        {!unlocked ? (
+                          <Lock className="h-3.5 w-3.5 studio-text-muted" />
+                        ) : (
+                          <span className="font-mono text-[11px] font-semibold">
+                            {doneInCourse}/{totalInCourse}
+                          </span>
+                        )}
+                        <ChevronDown
+                          className={`h-4 w-4 studio-text-muted transition-transform duration-200 ${
+                            isExpanded ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </div>
+                    </div>
+                    <div className="mt-2 font-serif text-sm font-semibold">
+                      {isAr ? course.titleAr : course.title}
+                    </div>
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-black/10">
+                      <div
+                        className="h-full rounded-full transition-all duration-300"
+                        style={{
+                          width: `${
+                            totalInCourse > 0
+                              ? Math.round((doneInCourse / totalInCourse) * 100)
+                              : 0
+                          }%`,
+                          backgroundColor: theme.accent,
+                        }}
+                      />
+                    </div>
+                  </button>
+
+                  {isExpanded && unlocked && (
+                    <div className="border-t studio-border bg-black/[0.02] px-3 py-2 space-y-1">
+                      {course.levels.map((lvl) =>
+                        lvl.lessons.map((les) => {
+                          const lesDone = completedLessonIds.includes(les.id);
+                          const isLesActive = activeLesson?.id === les.id;
+                          return (
+                            <button
+                              key={les.id}
+                              type="button"
+                              onClick={() => openLesson(les)}
+                              className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs transition-colors ${
+                                isLesActive
+                                  ? 'bg-[#C59B43]/15 font-semibold text-[#C59B43]'
+                                  : 'hover:bg-black/5'
+                              }`}
+                            >
+                              <span className="truncate text-start">
+                                {isAr ? les.titleAr : les.title}
+                              </span>
+                              {lesDone && (
+                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#355E4B]" />
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>

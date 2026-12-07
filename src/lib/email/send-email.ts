@@ -5,6 +5,7 @@ export interface EmailSendInput {
   subject: string;
   html: string;
   text: string;
+  operationTag?: string;
 }
 
 export interface EmailSendResult {
@@ -15,11 +16,6 @@ export interface EmailSendResult {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function isTransientSmtpError(err: unknown): boolean {
-  const code = (err as { code?: string })?.code ?? '';
-  return ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ESOCKET', 'EAI_AGAIN'].includes(code);
-}
 
 export async function sendChessiumEmail(
   input: EmailSendInput
@@ -41,41 +37,45 @@ export async function sendChessiumEmail(
   const transporter = createSmtpTransporter(cfg.config);
 
   try {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const info = await transporter.sendMail({
-          from: cfg.config.from,
-          to: recipient,
-          subject: input.subject,
-          text: input.text,
-          html: input.html,
-        });
+    // Single-attempt send: never auto-retry sendMail after socket timeout/reset,
+    // because SMTP servers often already accepted DATA before closing the socket.
+    const info = await transporter.sendMail({
+      from: cfg.config.from,
+      to: recipient,
+      subject: input.subject,
+      text: input.text,
+      html: input.html,
+    });
 
-        const accepted = Array.isArray(info.accepted) && info.accepted.length > 0;
-        if (!accepted) {
-          return {
-            ok: false,
-            error: 'Email was not accepted by the SMTP server.',
-          };
-        }
-
-        return {
-          ok: true,
-          messageId: info.messageId,
-        };
-      } catch (err) {
-        if (attempt === 0 && isTransientSmtpError(err)) {
-          await new Promise((r) => setTimeout(r, 350));
-          continue;
-        }
-        return {
-          ok: false,
-          error: 'Email delivery failed via Gmail SMTP. Please try again.',
-        };
-      }
+    const accepted = Array.isArray(info.accepted) && info.accepted.length > 0;
+    if (!accepted) {
+      console.warn('[CHESSIUM][email] SMTP rejected recipient', {
+        tag: input.operationTag ?? 'transactional',
+      });
+      return {
+        ok: false,
+        error: 'Email was not accepted by the SMTP server.',
+      };
     }
 
-    return { ok: false, error: 'Email delivery failed.' };
+    console.info('[CHESSIUM][email] SMTP accepted', {
+      tag: input.operationTag ?? 'transactional',
+      messageId: info.messageId,
+    });
+    return {
+      ok: true,
+      messageId: info.messageId,
+    };
+  } catch (err) {
+    const code = (err as { code?: string })?.code ?? 'SMTP_ERROR';
+    console.warn('[CHESSIUM][email] SMTP send failed', {
+      tag: input.operationTag ?? 'transactional',
+      code,
+    });
+    return {
+      ok: false,
+      error: 'Email delivery failed via Gmail SMTP. Please try again.',
+    };
   } finally {
     transporter.close();
   }

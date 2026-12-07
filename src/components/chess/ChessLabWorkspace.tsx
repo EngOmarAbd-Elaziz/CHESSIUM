@@ -122,19 +122,19 @@ export function ChessLabWorkspace({
   const isAr = locale === 'ar';
 
   return (
-    <main className="mx-auto w-full max-w-7xl px-4 sm:px-6 py-8 space-y-8">
+    <main className="mx-auto w-full max-w-7xl overflow-x-hidden px-3 sm:px-6 py-4 sm:py-8 space-y-5 sm:space-y-8">
       <div>
         <div className="inline-flex items-center gap-1.5 rounded-full bg-[#355E4B]/12 px-3 py-1 text-[11px] font-semibold text-[#355E4B]">
           <Sparkles className="h-3.5 w-3.5" />
-          <span>{isAr ? 'المرحلة 2 · التحليل التفاعلي' : 'Phase 2 · Interactive Analysis'}</span>
+          <span>{isAr ? 'التحليل التفاعلي' : 'Interactive Analysis'}</span>
         </div>
-        <h1 className="mt-2 font-serif text-3xl font-semibold tracking-tight">
+        <h1 className="mt-2 font-serif text-2xl sm:text-3xl font-semibold tracking-tight">
           {t.chessLabTitle}
         </h1>
-        <p className="mt-1 text-sm text-[#646D67]">{t.chessLabSubtitle}</p>
+        <p className="mt-1 text-xs sm:text-sm text-[#646D67]">{t.chessLabSubtitle}</p>
       </div>
 
-      <div className="rounded-2xl border border-[#DFD8C8] studio-surface p-6 shadow-sm">
+      <div className="rounded-2xl border border-[#DFD8C8] studio-surface p-3 sm:p-6 shadow-sm overflow-hidden">
         <ChessboardStudio
           locale={locale}
           value={boardState}
@@ -143,7 +143,7 @@ export function ChessLabWorkspace({
 
         {/* Save Position & Insert into Book */}
         <div className="mt-6 grid gap-6 border-t border-[#E6E0D4] pt-6 lg:grid-cols-12">
-          <div className="lg:col-span-7 space-y-3">
+          <div className="min-w-0 lg:col-span-7 space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <label className="text-xs font-medium">
                 {t.positionTitleLabel}

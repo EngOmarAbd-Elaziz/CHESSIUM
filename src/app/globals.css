@@ -175,16 +175,38 @@ select option {
   color: var(--studio-charcoal);
 }
 
+/* Prevent accidental cursor text highlighting across UI & interactive background */
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"],
+pre,
+code,
+.select-text {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* Custom Scrollbar matching CHESSIUM Midnight Navy & Champagne Gold */
+html {
+  scrollbar-width: auto;
+  scrollbar-color: rgba(197, 155, 67, 0.6) rgba(197, 155, 67, 0.08);
+}
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 13px;
+  height: 13px;
 }
 ::-webkit-scrollbar-track {
-  background: rgba(197, 155, 67, 0.06);
+  background: rgba(197, 155, 67, 0.08);
 }
 ::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, rgba(197, 155, 67, 0.55), rgba(53, 94, 75, 0.55));
+  min-height: 36px;
+  background: linear-gradient(180deg, rgba(197, 155, 67, 0.6), rgba(53, 94, 75, 0.6));
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: content-box;

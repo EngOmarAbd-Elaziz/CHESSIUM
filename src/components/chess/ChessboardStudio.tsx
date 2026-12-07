@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, Square } from 'chess.js';
 import {
+  ArrowUpRight,
   Check,
   ChevronFirst,
   ChevronLast,
@@ -12,9 +13,11 @@ import {
   Download,
   Eraser,
   FlipVertical,
+  Highlighter,
   Keyboard,
   Maximize2,
   Minimize2,
+  MousePointer,
   Pause,
   Play,
   Redo2,
@@ -129,6 +132,9 @@ export function ChessboardStudio({
   const [pendingPromotion, setPendingPromotion] = useState<PendingPromotion | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
+  const [showMobileFsTools, setShowMobileFsTools] = useState(false);
+  const [touchTool, setTouchTool] = useState<'move' | 'arrow' | 'highlight'>('move');
+  const [arrowOrigin, setArrowOrigin] = useState<string | null>(null);
   const [historyPast, setHistoryPast] = useState<ChessboardState[]>([]);
   const [historyFuture, setHistoryFuture] = useState<ChessboardState[]>([]);
   const fullscreenRef = useRef<HTMLDivElement>(null);
@@ -415,6 +421,28 @@ export function ChessboardStudio({
       return;
     }
 
+    // Touch-friendly explicit Highlight mode
+    if (touchTool === 'highlight') {
+      toggleSquareAnnotation(square, 'highlight');
+      return;
+    }
+
+    // Touch-friendly explicit Arrow mode (tap origin square, then target square)
+    if (touchTool === 'arrow') {
+      if (!arrowOrigin) {
+        setArrowOrigin(square);
+        setSelectedSquare(square);
+      } else if (arrowOrigin === square) {
+        setArrowOrigin(null);
+        setSelectedSquare(null);
+      } else {
+        handleDrawArrow(arrowOrigin, square);
+        setArrowOrigin(null);
+        setSelectedSquare(null);
+      }
+      return;
+    }
+
     if (mode === 'play') {
       if (selectedSquare && legalTargets.includes(square as Square)) {
         executePlayMove(selectedSquare, square);
@@ -602,21 +630,21 @@ export function ChessboardStudio({
       ref={fullscreenRef}
       className={
         isFullscreen
-          ? 'fixed inset-0 z-[105] flex h-[100dvh] w-screen flex-col overflow-hidden studio-bg p-3 sm:p-4'
-          : 'grid gap-6 lg:grid-cols-12'
+          ? 'fixed inset-0 z-[105] flex h-[100dvh] w-screen flex-col overflow-hidden studio-bg px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4'
+          : 'grid w-full min-w-0 gap-5 sm:gap-6 lg:grid-cols-12'
       }
     >
       {/* Left / Main: Unified Interactive 8x8 Board + Fullscreen Controls */}
       <div
         className={
           isFullscreen
-            ? 'flex h-full min-h-0 w-full flex-col gap-3 overflow-hidden'
-            : 'lg:col-span-7 space-y-3'
+            ? 'flex h-full min-h-0 min-w-0 w-full flex-col gap-2.5 sm:gap-3 overflow-hidden'
+            : 'min-w-0 w-full lg:col-span-7 space-y-3'
         }
       >
         {/* Mode Switcher + Annotation Color Picker + Fullscreen Toggle */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border studio-border studio-surface p-1.5">
-          <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border studio-border studio-surface p-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-1 min-w-0">
             {!diagramOnly && (
               <button
                 type="button"
@@ -624,14 +652,15 @@ export function ChessboardStudio({
                   setMode('play');
                   setSelectedSquare(null);
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-colors ${
                   mode === 'play'
                     ? 'bg-[#1C221E] text-[#FAF7F0]'
                     : 'studio-text-muted'
                 }`}
               >
-                <Play className="h-3.5 w-3.5 text-[#D4AF61]" />
-                <span>
+                <Play className="h-3.5 w-3.5 shrink-0 text-[#D4AF61]" />
+                <span className="sm:hidden">{isAr ? 'لعب' : 'Play'}</span>
+                <span className="hidden sm:inline">
                   {isAr ? 'اللعب والأسهم والتظليل' : 'Play, Arrows & Highlights'}
                 </span>
               </button>
@@ -642,14 +671,15 @@ export function ChessboardStudio({
                 setMode('setup');
                 setSelectedSquare(null);
               }}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-colors ${
                 mode === 'setup'
                   ? 'bg-[#1C221E] text-[#FAF7F0]'
                   : 'studio-text-muted'
               }`}
             >
-              <Sparkles className="h-3.5 w-3.5 text-[#D4AF61]" />
-              <span>
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#D4AF61]" />
+              <span className="sm:hidden">{isAr ? 'إعداد' : 'Setup'}</span>
+              <span className="hidden sm:inline">
                 {diagramOnly
                   ? isAr
                     ? 'وضع تركيب المخطط (بدون قواعد اللعب)'
@@ -747,6 +777,45 @@ export function ChessboardStudio({
               )}
             </button>
           </div>
+        </div>
+
+        {/* Touch-Friendly Move / Arrow / Highlight Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border studio-border studio-surface-muted px-2 py-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1">
+            {(
+              [
+                ['move', isAr ? 'تحريك' : 'Move', MousePointer],
+                ['arrow', isAr ? 'رسم سهم' : 'Draw Arrow', ArrowUpRight],
+                ['highlight', isAr ? 'تظليل مربع' : 'Highlight', Highlighter],
+              ] as const
+            ).map(([toolId, label, Icon]) => (
+              <button
+                key={toolId}
+                type="button"
+                onClick={() => {
+                  setTouchTool(toolId);
+                  setArrowOrigin(null);
+                  setSelectedSquare(null);
+                }}
+                aria-pressed={touchTool === toolId}
+                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium transition-colors ${
+                  touchTool === toolId
+                    ? 'bg-[#C59B43] text-[#141815]'
+                    : 'studio-surface border studio-border studio-text-muted hover:border-[#C59B43]'
+                }`}
+              >
+                <Icon className="h-3 w-3 shrink-0" />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+          {touchTool === 'arrow' && (
+            <span className="text-[10px] font-medium text-[#C59B43]">
+              {arrowOrigin
+                ? isAr ? `اختر مربع النهاية (${arrowOrigin})` : `Tap target square (${arrowOrigin} → ?)`
+                : isAr ? 'اختر مربع البداية' : 'Tap start square'}
+            </span>
+          )}
         </div>
 
         {showShortcutsHelp && (
@@ -957,15 +1026,50 @@ export function ChessboardStudio({
           )}
         </div>
 
-        {/* Pieces Dragger Tray (normal mode + mobile fullscreen compact strip) */}
-        <div className={isFullscreen ? 'lg:hidden mx-auto w-full max-w-[460px] rounded-xl border studio-border studio-surface p-2' : 'mx-auto max-w-[460px] rounded-xl border studio-border studio-surface p-2.5 space-y-1.5'}>
+        {/* Pieces Dragger Tray (normal mode + mobile fullscreen expandable/compact tray) */}
+        {isFullscreen && (
+          <div className="lg:hidden flex items-center justify-between gap-2 px-1">
+            <button
+              type="button"
+              onClick={() => setShowMobileFsTools((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg border studio-border studio-surface px-3 py-1.5 text-xs font-medium"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#C59B43]" />
+              <span>
+                {showMobileFsTools
+                  ? isAr ? 'إخفاء القطع والأدوات' : 'Hide Pieces & Tools'
+                  : isAr ? 'إظهار القطع والأدوات' : 'Pieces & Board Tools'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                commitBoardChange({
+                  ...value,
+                  orientation: value.orientation === 'white' ? 'black' : 'white',
+                })
+              }
+              className="inline-flex items-center gap-1 rounded-lg border studio-border studio-surface px-2.5 py-1.5 text-xs font-medium"
+            >
+              <FlipVertical className="h-3.5 w-3.5" />
+              <span>{t.flipBoard}</span>
+            </button>
+          </div>
+        )}
+        <div
+          className={
+            isFullscreen
+              ? `${showMobileFsTools ? 'block' : 'hidden'} lg:hidden mx-auto w-full max-w-[460px] rounded-xl border studio-border studio-surface p-2`
+              : 'mx-auto w-full max-w-[460px] rounded-xl border studio-border studio-surface p-2.5 space-y-1.5'
+          }
+        >
           {!isFullscreen && (
             <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider studio-text-muted">
               <span>{isAr ? 'اسحب القطع إلى مربعات الرقعة' : 'Drag Pieces onto Board Cells'}</span>
               <span className="font-normal">12</span>
             </div>
           )}
-          <div className={isFullscreen ? 'grid grid-cols-12 gap-1' : 'grid grid-cols-6 gap-1'}>
+          <div className="grid grid-cols-6 gap-1">
             {PALETTE_PIECES.map((p) => (
               <div
                 key={p}
@@ -1095,7 +1199,7 @@ export function ChessboardStudio({
 
       {/* Right: Categorized Study Library, Setup Palette, Styling, FEN/PGN & History */}
       {!isFullscreen && (
-      <div className="lg:col-span-5 space-y-4">
+      <div className="min-w-0 w-full lg:col-span-5 space-y-4">
         {error && (
           <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs text-red-700">
             {error}

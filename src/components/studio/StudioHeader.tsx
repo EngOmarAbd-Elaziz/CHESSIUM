@@ -133,8 +133,9 @@ export function StudioHeader({
               onMouseEnter={() => onPrefetchSection?.('community')}
               onFocus={() => onPrefetchSection?.('community')}
               title={isAr ? 'المجتمع' : 'Community'}
+              aria-label={isAr ? 'المجتمع' : 'Community'}
               aria-current={activeSection === 'community' ? 'page' : undefined}
-              className={`hidden md:inline-flex ${navBtnBase} ${activeSection === 'community' ? activeStyle : idleStyle}`}
+              className={`${navBtnBase} min-w-9 ${activeSection === 'community' ? activeStyle : idleStyle}`}
             >
               <Users className="h-4 w-4 shrink-0 text-[#355E4B]" />
               <span className="hidden lg:inline">
@@ -187,8 +188,9 @@ export function StudioHeader({
               onMouseEnter={() => onPrefetchSection?.('profile')}
               onFocus={() => onPrefetchSection?.('profile')}
               title={isAr ? 'الملف الشخصي' : 'Profile'}
+              aria-label={isAr ? 'الملف الشخصي' : 'Profile'}
               aria-current={activeSection === 'profile' ? 'page' : undefined}
-              className={`hidden md:inline-flex ${navBtnBase} ${activeSection === 'profile' ? activeStyle : idleStyle}`}
+              className={`${navBtnBase} min-w-9 ${activeSection === 'profile' ? activeStyle : idleStyle}`}
             >
               <User className="h-4 w-4 shrink-0 text-[#C59B43]" />
               <span className="hidden md:inline">
@@ -266,53 +268,27 @@ export function StudioHeader({
         </div>
       </div>
 
-      {/* Responsive Mobile Navigation Drawer (< md) */}
+      {/* Responsive Mobile Utility Menu (< md): only non-duplicated settings & auth actions */}
       {mobileMenuOpen && (
         <div
           id="chessium-mobile-nav-drawer"
           dir={isAr ? 'rtl' : 'ltr'}
-          className="md:hidden border-t studio-border studio-surface px-4 py-3 shadow-xl space-y-3"
+          className="md:hidden border-t studio-border studio-surface px-4 py-3 shadow-xl space-y-2.5"
         >
-          <div className="grid grid-cols-2 gap-2">
-            {(
-              [
-                ['library', isAr ? 'مكتبتي' : 'My Library', BookOpen],
-                ['chess-lab', isAr ? 'مختبر الشطرنج' : 'Chess Lab', Sparkles],
-                ['play-bots', isAr ? 'العب مباراة' : 'Play A Match', Swords],
-                ['personal-ai', isAr ? 'الذكاء الشخصي' : 'Personal AI', Brain],
-                ['resources', isAr ? 'المصادر' : 'Directory', Library],
-                ['learning', isAr ? 'التعلّم' : 'Learning', GraduationCap],
-                ['community', isAr ? 'المجتمع' : 'Community', Users],
-                ['profile', isAr ? 'حسابي' : 'Profile', User],
-              ] as const
-            ).map(([sec, label, Icon]) => (
-              <button
-                key={sec}
-                type="button"
-                onClick={() => navigateFromMobileMenu(sec)}
-                className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium transition-colors ${
-                  activeSection === sec ? activeStyle : idleStyle
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0 text-[#C59B43]" />
-                <span className="truncate">{label}</span>
-              </button>
-            ))}
-            {isAdminOwner && (
-              <button
-                type="button"
-                onClick={() => navigateFromMobileMenu('admin')}
-                className={`col-span-2 flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium ${
-                  activeSection === 'admin' ? activeStyle : idleStyle
-                }`}
-              >
-                <Shield className="h-4 w-4 shrink-0 text-[#355E4B]" />
-                <span>{isAr ? 'إدارة المنصة' : 'Admin Management'}</span>
-              </button>
-            )}
-          </div>
+          {isAdminOwner && (
+            <button
+              type="button"
+              onClick={() => navigateFromMobileMenu('admin')}
+              className={`w-full flex items-center gap-2 rounded-xl border px-3 py-2.5 text-xs font-medium ${
+                activeSection === 'admin' ? activeStyle : idleStyle
+              }`}
+            >
+              <Shield className="h-4 w-4 shrink-0 text-[#355E4B]" />
+              <span>{isAr ? 'إدارة المنصة' : 'Admin Management'}</span>
+            </button>
+          )}
 
-          <div className="flex flex-wrap items-center gap-2 border-t studio-border pt-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => {

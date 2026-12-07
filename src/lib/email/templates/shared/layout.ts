@@ -60,8 +60,8 @@ export function renderPrimaryButton(label: string, href: string): string {
   return `
     <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 18px 0;">
       <tr>
-        <td align="center" style="border-radius:10px;background-color:${EMAIL_COLORS.bgOuter};border:1px solid ${EMAIL_COLORS.gold};">
-          <a href="${safeHref}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:13px 26px;font-family:${EMAIL_FONTS.sans};font-size:14px;font-weight:700;color:${EMAIL_COLORS.goldLight};text-decoration:none;border-radius:10px;">
+        <td align="center" bgcolor="${EMAIL_COLORS.bgOuter}" style="border-radius:10px;background-color:${EMAIL_COLORS.bgOuter};">
+          <a href="${safeHref}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 28px;background-color:${EMAIL_COLORS.bgOuter};border:1px solid ${EMAIL_COLORS.gold};border-radius:10px;font-family:${EMAIL_FONTS.sans};font-size:14px;font-weight:700;line-height:20px;color:${EMAIL_COLORS.goldLight};text-align:center;text-decoration:none;box-sizing:border-box;max-width:100%;">
             ${safeLabel}
           </a>
         </td>

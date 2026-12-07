@@ -51,7 +51,7 @@ export function ResourcesLibrary({ locale, channels }: ResourcesLibraryProps) {
   const renderedChannels = visibleChannels.slice(0, visibleLimit);
 
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-8 space-y-6">
+    <main className="mx-auto w-full max-w-6xl overflow-x-hidden px-3 sm:px-6 py-4 sm:py-8 space-y-5 sm:space-y-6">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
@@ -128,58 +128,60 @@ export function ResourcesLibrary({ locale, channels }: ResourcesLibraryProps) {
           {isAr ? 'لا توجد قنوات مطابقة للبحث.' : 'No channels matched your search.'}
         </div>
       ) : (
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 md:grid-cols-3 lg:grid-cols-4">
           {renderedChannels.map((ch) => (
             <article
               key={ch.id}
-              className="group flex items-center justify-between gap-3 rounded-2xl border studio-border studio-surface p-4 transition-all hover:border-[#C59B43] hover:shadow-md"
+              className="chessium-interactive group flex flex-col justify-between gap-2.5 rounded-2xl border studio-border studio-surface p-3 sm:p-4 transition-all hover:border-[#C59B43]"
             >
-              <div className="flex items-center gap-3 min-w-0">
-                {ch.imageUrl ? (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={ch.imageUrl}
-                    alt={ch.name}
-                    loading="lazy"
-                    className="h-12 w-12 shrink-0 rounded-full object-cover border border-[#C59B43]/60"
-                  />
-                ) : (
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#1C221E] text-xs font-bold text-[#D4AF61] border border-[#C59B43]/60">
-                    {getInitials(ch.name)}
-                  </div>
-                )}
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-[10px] text-[#C59B43]">
+              <div className="space-y-2 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {ch.imageUrl ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={ch.imageUrl}
+                      alt={ch.name}
+                      loading="lazy"
+                      className="h-10 w-10 sm:h-11 sm:w-11 shrink-0 rounded-full object-cover border border-[#C59B43]/60"
+                    />
+                  ) : (
+                    <div className="flex h-10 w-10 sm:h-11 sm:w-11 shrink-0 items-center justify-center rounded-full bg-[#1C221E] text-xs font-bold text-[#D4AF61] border border-[#C59B43]/60">
+                      {getInitials(ch.name)}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <span className="block font-mono text-[10px] text-[#C59B43]">
                       #{ch.order}
                     </span>
-                    <h2 className="font-serif text-sm font-semibold truncate">
+                    <h2 className="font-serif text-xs sm:text-sm font-semibold truncate">
                       {ch.name}
                     </h2>
                   </div>
-                  <div className="text-[11px] studio-text-muted truncate">
-                    {ch.handle}
-                  </div>
-                  <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#355E4B]/12 px-2 py-0.5 text-[10px] font-medium text-[#355E4B]">
-                    <Tv className="h-2.5 w-2.5" />
-                    <span>
-                      {isAr
-                        ? CATEGORY_LABELS[ch.category].ar
-                        : CATEGORY_LABELS[ch.category].en}
-                    </span>
-                  </span>
+                </div>
+                <div className="text-[11px] studio-text-muted truncate">
+                  {ch.handle}
                 </div>
               </div>
 
-              <a
-                href={ch.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#1C221E] px-3 py-2 text-[11px] font-semibold text-[#FAF7F0] transition-transform group-hover:scale-[1.02]"
-              >
-                <span>{isAr ? 'زيارة' : 'Open'}</span>
-                <ExternalLink className="h-3 w-3 text-[#D4AF61]" />
-              </a>
+              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t studio-border">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#355E4B]/12 px-2 py-0.5 text-[10px] font-medium text-[#355E4B] truncate max-w-full">
+                  <Tv className="h-2.5 w-2.5 shrink-0" />
+                  <span className="truncate">
+                    {isAr
+                      ? CATEGORY_LABELS[ch.category].ar
+                      : CATEGORY_LABELS[ch.category].en}
+                  </span>
+                </span>
+                <a
+                  href={ch.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#1C221E] px-2.5 py-1.5 text-[11px] font-semibold text-[#FAF7F0] hover:bg-[#2B352F]"
+                >
+                  <span>{isAr ? 'زيارة' : 'Open'}</span>
+                  <ExternalLink className="h-3 w-3 text-[#D4AF61]" />
+                </a>
+              </div>
             </article>
           ))}
         </div>

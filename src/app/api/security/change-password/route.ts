@@ -60,15 +60,32 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { error: updateErr } = await admin.auth.admin.updateUserById(auth.user.id, {
+  // Prefer the user's own SSR session update so refresh tokens remain valid;
+  // fall back to admin update + password re-sign-in if session AAL requires it.
+  let sessionPreserved = false;
+  const { error: selfUpdateErr } = await auth.supabase.auth.updateUser({
     password: newPassword,
   });
 
-  if (updateErr) {
-    return NextResponse.json(
-      { error: updateErr.message || 'Could not update password.' },
-      { status: 400 }
-    );
+  if (!selfUpdateErr) {
+    sessionPreserved = true;
+  } else {
+    const { error: updateErr } = await admin.auth.admin.updateUserById(auth.user.id, {
+      password: newPassword,
+    });
+
+    if (updateErr) {
+      return NextResponse.json(
+        { error: updateErr.message || 'Could not update password.' },
+        { status: 400 }
+      );
+    }
+
+    const { error: reSignErr } = await auth.supabase.auth.signInWithPassword({
+      email: auth.user.email,
+      password: newPassword,
+    });
+    sessionPreserved = !reSignErr;
   }
 
   await admin
@@ -82,7 +99,8 @@ export async function POST(req: NextRequest) {
     subject: notice.subject,
     html: notice.html,
     text: notice.text,
+    operationTag: 'password-changed-notice',
   }).catch(() => undefined);
 
-  return NextResponse.json({ passwordUpdated: true });
+  return NextResponse.json({ passwordUpdated: true, sessionPreserved });
 }
