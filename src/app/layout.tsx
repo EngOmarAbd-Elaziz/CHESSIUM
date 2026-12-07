@@ -10,8 +10,17 @@ export const metadata: Metadata = {
     'A premium chess learning ecosystem combining A4 chess books, interactive analysis, bots, and study progress.',
   manifest: '/manifest.webmanifest',
   icons: {
-    icon: '/assets/brand/chessium/app-icons/chessium-favicon.png',
-    apple: '/assets/brand/chessium/app-icons/chessium-app-icon-192.png',
+    icon: {
+      url: '/assets/brand/chessium/app-icons/chessium-favicon.png',
+      type: 'image/png',
+      sizes: '64x64',
+    },
+    shortcut: '/assets/brand/chessium/app-icons/chessium-favicon.png',
+    apple: {
+      url: '/assets/brand/chessium/app-icons/chessium-app-icon-192.png',
+      type: 'image/png',
+      sizes: '192x192',
+    },
   },
 };
 
